@@ -41,6 +41,7 @@ func TestHandleStatus(t *testing.T) {
 	ui := &WebUI{
 		client: &Client{
 			tunnelURL: "https://tunnel.example.com",
+			localURL:  "http://localhost:3000",
 			domain:    "example.com",
 			history:   history,
 		},
@@ -68,6 +69,10 @@ func TestHandleStatus(t *testing.T) {
 
 	if result["tunnelURL"] != "https://tunnel.example.com" {
 		t.Errorf("tunnelURL = %q, want %q", result["tunnelURL"], "https://tunnel.example.com")
+	}
+
+	if result["localURL"] != "http://localhost:3000" {
+		t.Errorf("localURL = %q, want %q", result["localURL"], "http://localhost:3000")
 	}
 
 	if result["domain"] != "example.com" {

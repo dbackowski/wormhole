@@ -87,6 +87,7 @@ func writeJSON(w http.ResponseWriter, data any) {
 func (ui *WebUI) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"tunnelURL":     ui.client.tunnelURL,
+		"localURL":      ui.client.localURL,
 		"domain":        ui.client.domain,
 		"totalRequests": ui.client.history.Total(),
 	})

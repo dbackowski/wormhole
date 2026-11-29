@@ -15,6 +15,8 @@ let selectedReq = null;
 // counters), the record is fetched again. Empty until a fetch succeeds.
 let selectedSummary = '';
 let paused = false;
+// The app the tunnel forwards to, from /api/status; Copy as curl targets it.
+let localURL = '';
 // Requests the server had recorded when the list was last fetched; a paused
 // dashboard compares it with the current total to count new ones.
 let totalAtFetch = 0;
@@ -298,6 +300,14 @@ function renderDetails(inHistory) {
     replayButton.disabled = Boolean(replayBlocked);
     replayButton.title = replayBlocked || 'Send this request to your local app again';
 
+    const curlButton = document.getElementById('curlButton');
+    let curlBlocked = replayBlocked;
+    if (!curlBlocked && req.RequestBody && textBody(atob(req.RequestBody)) === null) {
+        curlBlocked = 'Binary body cannot go into a shell command';
+    }
+    curlButton.disabled = Boolean(curlBlocked);
+    curlButton.title = curlBlocked || 'Copy a curl command that sends this request to your local app';
+
     const errorSection = document.getElementById('errorSection');
     if (req.Error) {
         document.getElementById('errorReason').textContent = req.Error;
@@ -377,6 +387,61 @@ async function countNewWhilePaused() {
     }
 }
 
+// Single-quoted for a POSIX shell: each ' ends the quote, adds an escaped one,
+// and reopens it.
+function shellQuote(s) {
+    return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+// binary (one character per byte, as atob gives) as text, or null when it is
+// not UTF-8 or holds a NUL, which no shell argument can carry.
+function textBody(binary) {
+    try {
+        const text = new TextDecoder('utf-8', { fatal: true })
+            .decode(Uint8Array.from(binary, c => c.charCodeAt(0)));
+        return text.includes('\0') ? null : text;
+    } catch {
+        return null;
+    }
+}
+
+// Left to curl: copied, the length goes stale once the body is edited, and a
+// chunked header with a plain body breaks the request. Accept-Encoding becomes
+// --compressed, so curl also decompresses what it prints.
+const CURL_SKIPPED_HEADERS = ['content-length', 'transfer-encoding', 'accept-encoding'];
+
+// A command that sends req to the local app as it arrived, Host and
+// X-Forwarded-* included; through the tunnel the server would rewrite those.
+function curlCommand(req) {
+    let method = ' -X ' + (/^[A-Za-z]+$/.test(req.Method) ? req.Method : shellQuote(req.Method));
+    if (req.Method === 'HEAD') method = ' -I'; // -X HEAD waits for a body that never comes
+    else if (req.Method === 'GET' && !req.RequestBody) method = '';
+
+    const parts = ['curl' + method + ' ' + shellQuote(localURL.replace(/\/$/, '') + req.URL)];
+    let compressed = false;
+    for (const [name, values] of Object.entries(req.RequestHeaders || {})) {
+        if (CURL_SKIPPED_HEADERS.includes(name.toLowerCase())) {
+            compressed ||= name.toLowerCase() === 'accept-encoding';
+            continue;
+        }
+        for (const value of values) parts.push('-H ' + shellQuote(name + ': ' + value));
+    }
+    if (compressed) parts.push('--compressed');
+    if (req.RequestBody) parts.push('--data-raw ' + shellQuote(textBody(atob(req.RequestBody))));
+    return parts.join(' \\\n  ');
+}
+
+async function copyCurl() {
+    const button = document.getElementById('curlButton');
+    try {
+        await navigator.clipboard.writeText(curlCommand(selectedReq));
+        button.textContent = 'Copied';
+        setTimeout(() => { button.textContent = 'Copy as curl'; }, 1500);
+    } catch (err) {
+        console.error('Failed to copy:', err);
+    }
+}
+
 // Sends the selected request to the local app again, then shows the replay.
 async function replayRequest() {
     try {
@@ -408,6 +473,7 @@ async function refresh() {
         const status = await fetch('/api/status').then(r => r.json());
         document.getElementById('tunnelUrl').href = status.tunnelURL;
         document.getElementById('tunnelUrl').textContent = status.tunnelURL;
+        localURL = status.localURL;
 
         const response = await fetch('/api/requests');
         const payload = await response.text();
