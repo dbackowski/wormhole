@@ -124,7 +124,7 @@ func TestCLILogin(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer "+got.Token)
-	if email, ok := s.authenticateRequest(r); !ok || email != "dev@example.com" {
+	if email, ok, _ := s.authenticateRequest(r); !ok || email != "dev@example.com" {
 		t.Errorf("issued token: authenticateRequest = %q, %v", email, ok)
 	}
 }

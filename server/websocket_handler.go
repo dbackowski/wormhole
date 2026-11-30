@@ -84,7 +84,11 @@ func (s *Server) ServeWebSocket(w http.ResponseWriter, r *http.Request) {
 // email (empty with login disabled), or the status and message to refuse it
 // with.
 func (s *Server) admit(r *http.Request, domain string) (email string, status int, msg string) {
-	email, ok := s.authenticateRequest(r)
+	email, ok, err := s.authenticateRequest(r)
+	if err != nil {
+		s.Logger.Error("Token lookup failed", "error", err)
+		return "", http.StatusInternalServerError, "Internal server error"
+	}
 	if !ok {
 		return "", http.StatusUnauthorized, "Unauthorized"
 	}

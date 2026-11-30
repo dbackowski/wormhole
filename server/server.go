@@ -164,10 +164,12 @@ func (s *Server) setupAuth(cfg *Config) error {
 }
 
 // authenticateRequest returns the email of the user whose token r carries.
-// With login disabled every request passes, with no email.
-func (s *Server) authenticateRequest(r *http.Request) (string, bool) {
+// With login disabled every request passes, with no email. err is a failed
+// lookup, not a bad token: the caller must not answer it with 401, which the
+// client takes as final.
+func (s *Server) authenticateRequest(r *http.Request) (email string, ok bool, err error) {
 	if s.auth == nil {
-		return "", true
+		return "", true, nil
 	}
 
 	token := r.Header.Get("Authorization")
@@ -175,14 +177,9 @@ func (s *Server) authenticateRequest(r *http.Request) (string, bool) {
 		token = token[7:]
 	}
 	if token == "" {
-		return "", false
+		return "", false, nil
 	}
-
-	email, ok, err := s.auth.store.TokenEmail(token)
-	if err != nil {
-		s.Logger.Error("Token lookup failed", "error", err)
-	}
-	return email, ok
+	return s.auth.store.TokenEmail(token)
 }
 
 // extractDomain returns the tunnel subdomain of host. With -host set, only

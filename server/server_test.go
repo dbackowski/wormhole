@@ -291,7 +291,7 @@ func TestAuthenticateRequest_NoTokenConfigured(t *testing.T) {
 	s := newTestServer(t)
 	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
 
-	if _, ok := s.authenticateRequest(r); !ok {
+	if _, ok, _ := s.authenticateRequest(r); !ok {
 		t.Error("expected auth to pass when login is disabled")
 	}
 }
@@ -301,7 +301,7 @@ func TestAuthenticateRequest_ValidBearerToken(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	r.Header.Set("Authorization", "Bearer secret123")
 
-	if _, ok := s.authenticateRequest(r); !ok {
+	if _, ok, _ := s.authenticateRequest(r); !ok {
 		t.Error("expected auth to pass with valid token")
 	}
 }
@@ -311,7 +311,7 @@ func TestAuthenticateRequest_CaseInsensitiveBearer(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	r.Header.Set("Authorization", "bearer secret123")
 
-	if _, ok := s.authenticateRequest(r); !ok {
+	if _, ok, _ := s.authenticateRequest(r); !ok {
 		t.Error("expected auth to pass with lowercase bearer prefix")
 	}
 }
@@ -321,7 +321,7 @@ func TestAuthenticateRequest_InvalidToken(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	r.Header.Set("Authorization", "Bearer wrongtoken")
 
-	if _, ok := s.authenticateRequest(r); ok {
+	if _, ok, _ := s.authenticateRequest(r); ok {
 		t.Error("expected auth to fail with wrong token")
 	}
 }
@@ -330,7 +330,7 @@ func TestAuthenticateRequest_MissingHeader(t *testing.T) {
 	s := newTestServerWithAuth(t, "secret123")
 	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
 
-	if _, ok := s.authenticateRequest(r); ok {
+	if _, ok, _ := s.authenticateRequest(r); ok {
 		t.Error("expected auth to fail with missing header")
 	}
 }
@@ -343,7 +343,7 @@ func TestAuthenticateRequest_RemovedUser(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	r.Header.Set("Authorization", "Bearer secret123")
 
-	if _, ok := s.authenticateRequest(r); ok {
+	if _, ok, _ := s.authenticateRequest(r); ok {
 		t.Error("expected auth to fail once the user is removed")
 	}
 }
@@ -353,8 +353,21 @@ func TestAuthenticateRequest_RawTokenWithoutBearer(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	r.Header.Set("Authorization", "secret123")
 
-	if _, ok := s.authenticateRequest(r); !ok {
+	if _, ok, _ := s.authenticateRequest(r); !ok {
 		t.Error("expected auth to pass with raw token (no Bearer prefix)")
+	}
+}
+
+// A database failure is the server's fault, not the token's: a 401 would make
+// the client exit instead of retrying, or start a browser login.
+func TestAdmit_TokenLookupFailureIsNot401(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret123")
+	s.auth.store.Close()
+	r := httptest.NewRequest(http.MethodGet, "/ws", nil)
+	r.Header.Set("Authorization", "Bearer secret123")
+
+	if _, status, _ := s.admit(r, "myapp"); status != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", status, http.StatusInternalServerError)
 	}
 }
 
