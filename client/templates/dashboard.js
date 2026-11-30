@@ -217,8 +217,11 @@ function renderRequestItem(req) {
         ? '<span class="ws-badge replay-badge" title="Replay of an earlier request">replay</span>'
         : '';
 
-    return '<li class="request-item' + selected + '" data-id="' + req.UUID + '"' +
-        ' title="' + escapeHtml(req.URL) + '" onclick="selectRequest(\'' + req.UUID + '\')">' +
+    // The UUID comes from the server: read back from the attribute, never
+    // spliced into the handler, where an entity-escaped quote would still end
+    // the string.
+    return '<li class="request-item' + selected + '" data-id="' + escapeHtml(req.UUID) + '"' +
+        ' title="' + escapeHtml(req.URL) + '" onclick="selectRequest(this.dataset.id)">' +
         '<div class="request-path">' + escapeHtml(req.URL) + '</div>' +
         '<div class="request-meta">' +
         '<span class="status ' + getStatusClass(req.StatusCode) + '">' + req.StatusCode + '</span>' +
