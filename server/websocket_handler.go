@@ -58,7 +58,7 @@ func (s *Server) ServeWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	owner := tunnelOwner{email: email, clientIP: clientIP(r)}
+	owner := tunnelOwner{email: email, clientIP: clientIP(r), token: bearerToken(r)}
 	connection, err := s.registerClient(conn, domain, r.Header.Get(common.SessionHeader), owner)
 
 	if err != nil {
@@ -171,6 +171,14 @@ func (s *Server) handleWebSocketConnection(domain string, remoteAddr string, con
 	common.RunMessageLoop(conn, s.newTunnelHandlers(domain, connection), s.heartbeat,
 		func(err error) {
 			s.Logger.Info("Client disconnected", "domain", domain, "remote_addr", remoteAddr, "reason", disconnectReason(err))
+			// Time connected counts as use, so a tunnel open past
+			// TokenMaxIdle can still reconnect.
+			// On shutdown the store may be closed already; Shutdown has done it.
+			if s.auth != nil {
+				if err := s.auth.store.TouchToken(connection.owner.token); err != nil {
+					s.Logger.Debug("Recording token use failed", "domain", domain, "error", err)
+				}
+			}
 			s.connManager.RemoveConnection(domain, connection)
 			connection.Close()
 		},

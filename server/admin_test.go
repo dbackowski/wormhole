@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -290,5 +291,120 @@ func TestDashboard_ReconnectContinuesTunnel(t *testing.T) {
 	}
 	if page := serve(s, http.MethodGet, "/admin", nil, session).Body.String(); !strings.Contains(page, "· 1 reconnect<") {
 		t.Error("/admin does not show the reconnect")
+	}
+}
+
+// ageToken makes token look unused for longer than TokenMaxIdle.
+func ageToken(t *testing.T, st *Store, token string) {
+	t.Helper()
+	old := time.Now().Add(-TokenMaxIdle - time.Hour).Unix()
+	if _, err := st.db.Exec(`UPDATE tokens SET created_at = ?, last_used_at = ? WHERE hash = ?`, old, old, tokenHash(token)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStore_TokenExpiry(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret")
+	st := s.auth.store
+
+	if _, ok, err := st.TokenEmail("secret"); !ok || err != nil {
+		t.Fatalf("fresh token: ok=%v err=%v", ok, err)
+	}
+	ageToken(t, st, "secret")
+	if _, ok, err := st.TokenEmail("secret"); ok || err != nil {
+		t.Errorf("token unused past TokenMaxIdle: ok=%v err=%v, want refused", ok, err)
+	}
+	if tokens, _ := st.Tokens(); len(tokens) != 0 {
+		t.Errorf("Tokens() lists an expired token: %+v", tokens)
+	}
+
+	// Issuing a token clears out the expired ones.
+	if _, err := st.CreateToken("dev@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM tokens`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("tokens after CreateToken = %d %v, want only the new one", n, err)
+	}
+}
+
+func TestAdminRevokeToken(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret")
+	session := adminSession(t, s)
+	other, err := s.auth.store.CreateToken("dev@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := connectTunnel(t, s) // with "secret"
+
+	tokens, err := s.auth.store.Tokens()
+	if err != nil || len(tokens) != 2 {
+		t.Fatalf("Tokens() = %+v %v, want two", tokens, err)
+	}
+	id := hex.EncodeToString(tokenHash("secret")[:8])
+	if w := serve(s, http.MethodGet, "/admin", nil, session); !strings.Contains(w.Body.String(), id) {
+		t.Errorf("admin page does not list token %s", id)
+	}
+
+	form := url.Values{"action": {"revoke"}, "email": {"dev@example.com"}, "id": {id}}
+	if w := serve(s, http.MethodPost, "/admin/tokens", form, session); w.Code != http.StatusSeeOther {
+		t.Fatalf("revoke: status %d %s", w.Code, w.Body)
+	}
+
+	if _, ok, _ := s.auth.store.TokenEmail("secret"); ok {
+		t.Error("revoked token still accepted")
+	}
+	if _, ok, _ := s.auth.store.TokenEmail(other); !ok {
+		t.Error("the user's other token was revoked too")
+	}
+	if _, ok, _ := s.auth.store.User("dev@example.com"); !ok {
+		t.Error("revoking a token removed its user")
+	}
+
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second)) //nolint:errcheck
+	var msg common.Message
+	err = conn.ReadJSON(&msg)
+	var netErr net.Error
+	if err == nil || errors.As(err, &netErr) && netErr.Timeout() {
+		t.Errorf("tunnel still open after revoking its token: %v", err)
+	}
+}
+
+// A tunnel open longer than TokenMaxIdle must still be able to reconnect.
+func TestTunnelClose_RecordsTokenUse(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret")
+	conn := connectTunnel(t, s)
+	ageToken(t, s.auth.store, "secret")
+
+	conn.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for s.connManager.Count() > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, ok, _ := s.auth.store.TokenEmail("secret"); !ok {
+		t.Error("token expired although its tunnel was open until just now")
+	}
+}
+
+func TestShutdown_RecordsTokenUse(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret")
+	connectTunnel(t, s)
+	ageToken(t, s.auth.store, "secret")
+	var path string
+	if err := s.auth.store.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, ok, _ := st.TokenEmail("secret"); !ok {
+		t.Error("token of a tunnel open at shutdown expired")
 	}
 }

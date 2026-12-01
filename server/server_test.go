@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"net"
 	"net/http"
@@ -40,8 +39,7 @@ func newTestServerWithAuth(t *testing.T, token string) *Server {
 	if err := s.auth.store.AddUser("dev@example.com", false); err != nil {
 		t.Fatal(err)
 	}
-	hash := sha256.Sum256([]byte(token))
-	if _, err := s.auth.store.db.Exec(`INSERT INTO tokens (hash, email, created_at) VALUES (?, 'dev@example.com', 0)`, hash[:]); err != nil {
+	if _, err := s.auth.store.db.Exec(`INSERT INTO tokens (hash, email, created_at) VALUES (?, 'dev@example.com', ?)`, tokenHash(token), time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
 	return s

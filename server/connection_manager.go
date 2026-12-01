@@ -168,6 +168,20 @@ func (cm *ConnectionManager) Snapshot() []TunnelInfo {
 	return tunnels
 }
 
+// Tokens returns the tokens the live tunnels were opened with.
+func (cm *ConnectionManager) Tokens() []string {
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+
+	var tokens []string
+	for _, c := range cm.connections {
+		if c.ready && c.owner.token != "" {
+			tokens = append(tokens, c.owner.token)
+		}
+	}
+	return tokens
+}
+
 // CloseByEmail closes every tunnel opened by email and returns how many. Each
 // read loop then fails and releases its domain.
 func (cm *ConnectionManager) CloseByEmail(email string) int {

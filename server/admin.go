@@ -90,6 +90,13 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		domainRows[i] = domainRow{d, inUseBy[d.Name]}
 	}
 
+	tokens, err := s.auth.store.Tokens()
+	if err != nil {
+		s.Logger.Error("Listing tokens failed", "error", err)
+		renderMessage(w, http.StatusInternalServerError, "Something went wrong. Try again.")
+		return
+	}
+
 	admins := 0
 	rows := make([]userRow, len(users))
 	for i, u := range users {
@@ -107,6 +114,8 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		"Admins":       admins,
 		"Tunnels":      tunnels,
 		"Domains":      domainRows,
+		"Tokens":       tokens,
+		"TokenMaxIdle": int(TokenMaxIdle.Hours() / 24),
 		"WebSockets":   webSockets,
 		"Requests":     s.requests.Load(),
 		"TunnelErrors": s.tunnelErrors.Load(),
@@ -162,6 +171,34 @@ func (s *Server) handleAdminDomains(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown action", http.StatusBadRequest)
 		return
 	}
+	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
+// handleAdminTokens revokes one client token, say of a lost laptop, without
+// removing its user, who would lose their reserved domains with it.
+func (s *Server) handleAdminTokens(w http.ResponseWriter, r *http.Request) {
+	admin, ok := s.checkAdminPost(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+
+	email := normalizeEmail(r.PostFormValue("email"))
+	id := r.PostFormValue("id")
+	if r.PostFormValue("action") != "revoke" {
+		http.Error(w, "unknown action", http.StatusBadRequest)
+		return
+	}
+	if err := s.auth.store.RevokeToken(email, id); err != nil {
+		s.Logger.Error("Revoking token failed", "email", email, "token", id, "error", err)
+		redirectAdminError(w, r, "internal")
+		return
+	}
+	// Which tunnel the token opened is not tracked, so all of the user's are
+	// closed. Their other machines reconnect with their own tokens; the
+	// revoked one gets a 401 and its client exits.
+	n := s.connManager.CloseByEmail(email)
+	s.Logger.Info("Token revoked", "by", admin, "email", email, "token", id, "tunnels_closed", n)
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 

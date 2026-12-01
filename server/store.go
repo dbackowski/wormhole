@@ -149,26 +149,94 @@ func lastAdminCheck(res sql.Result, err error) error {
 	return nil
 }
 
-// CreateToken issues a new CLI token for email. Only its hash is stored: the
-// token is random, so a plain hash needs no salt or slow KDF.
+// TokenMaxIdle is how long a token keeps working unused. Connecting uses it,
+// and so does closing a tunnel, so a tunnel open for longer does not lose its
+// token. A token from a lost or forgotten machine stops working on its own.
+const TokenMaxIdle = 30 * 24 * time.Hour
+
+// tokenLive is the SQL condition for a token that has not expired; its one
+// parameter is tokenCutoff().
+const tokenLive = `COALESCE(last_used_at, created_at) > ?`
+
+func tokenCutoff() int64 {
+	return time.Now().Add(-TokenMaxIdle).Unix()
+}
+
+// tokenHash is how a token is stored. The token is random, so a plain hash
+// needs no salt or slow KDF.
+func tokenHash(token string) []byte {
+	h := sha256.Sum256([]byte(token))
+	return h[:]
+}
+
+// CreateToken issues a new CLI token for email, and deletes the expired ones
+// of all users, which no lookup can match any more.
 func (st *Store) CreateToken(email string) (string, error) {
+	if _, err := st.db.Exec(`DELETE FROM tokens WHERE NOT (`+tokenLive+`)`, tokenCutoff()); err != nil {
+		return "", err
+	}
 	token := rand.Text()
-	hash := sha256.Sum256([]byte(token))
 	_, err := st.db.Exec(`INSERT INTO tokens (hash, email, created_at) VALUES (?, ?, ?)`,
-		hash[:], email, time.Now().Unix())
+		tokenHash(token), email, time.Now().Unix())
 	return token, err
 }
 
 // TokenEmail returns the email a token belongs to and records its use. A token
-// of a removed user is gone with the user, so ok=false covers both.
+// that expired, was revoked, or belonged to a removed user gives ok=false.
 func (st *Store) TokenEmail(token string) (email string, ok bool, err error) {
-	hash := sha256.Sum256([]byte(token))
-	err = st.db.QueryRow(`UPDATE tokens SET last_used_at = ? WHERE hash = ? RETURNING email`,
-		time.Now().Unix(), hash[:]).Scan(&email)
+	err = st.db.QueryRow(`UPDATE tokens SET last_used_at = ? WHERE hash = ? AND `+tokenLive+` RETURNING email`,
+		time.Now().Unix(), tokenHash(token), tokenCutoff()).Scan(&email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	return email, err == nil, err
+}
+
+// TouchToken records a use of token without checking it, for a tunnel that
+// closes: it was valid when the tunnel opened. A revoked token stays gone.
+func (st *Store) TouchToken(token string) error {
+	_, err := st.db.Exec(`UPDATE tokens SET last_used_at = ? WHERE hash = ?`, time.Now().Unix(), tokenHash(token))
+	return err
+}
+
+// Token is an issued CLI token, as the admin page lists it.
+type Token struct {
+	ID       string // first 8 bytes of the hash, in hex: names it without revealing it
+	Email    string
+	Created  time.Time
+	LastUsed time.Time // zero if never used
+}
+
+// Tokens returns the tokens that have not expired, by user, oldest first.
+func (st *Store) Tokens() ([]Token, error) {
+	rows, err := st.db.Query(`
+		SELECT lower(hex(substr(hash, 1, 8))), email, created_at, COALESCE(last_used_at, 0)
+		FROM tokens WHERE `+tokenLive+` ORDER BY email, created_at`, tokenCutoff())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var tokens []Token
+	for rows.Next() {
+		var t Token
+		var created, lastUsed int64
+		if err := rows.Scan(&t.ID, &t.Email, &created, &lastUsed); err != nil {
+			return nil, err
+		}
+		t.Created = time.Unix(created, 0)
+		if lastUsed != 0 {
+			t.LastUsed = time.Unix(lastUsed, 0)
+		}
+		tokens = append(tokens, t)
+	}
+	return tokens, rows.Err()
+}
+
+// RevokeToken deletes the token of email listed under id.
+func (st *Store) RevokeToken(email, id string) error {
+	_, err := st.db.Exec(`DELETE FROM tokens WHERE email = ? AND lower(hex(substr(hash, 1, 8))) = ?`, email, id)
+	return err
 }
 
 // Domain is a subdomain reserved for one user.

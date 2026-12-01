@@ -172,14 +172,19 @@ func (s *Server) authenticateRequest(r *http.Request) (email string, ok bool, er
 		return "", true, nil
 	}
 
-	token := r.Header.Get("Authorization")
-	if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
-		token = token[7:]
-	}
+	token := bearerToken(r)
 	if token == "" {
 		return "", false, nil
 	}
 	return s.auth.store.TokenEmail(token)
+}
+
+func bearerToken(r *http.Request) string {
+	token := r.Header.Get("Authorization")
+	if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
+		token = token[7:]
+	}
+	return token
 }
 
 // extractDomain returns the tunnel subdomain of host. With -host set, only
@@ -209,10 +214,19 @@ func (s *Server) Start() error {
 
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.Logger.Info("Shutting down server gracefully")
-	s.connManager.CloseAll()
 	if s.auth != nil {
+		// Here rather than on each disconnect, which may come after the store
+		// is closed: a deploy must not expire the token of a tunnel open past
+		// TokenMaxIdle.
+		// ponytail: a crash skips this; touch live tokens periodically if that bites.
+		for _, token := range s.connManager.Tokens() {
+			if err := s.auth.store.TouchToken(token); err != nil {
+				s.Logger.Warn("Recording token use failed", "error", err)
+			}
+		}
 		defer s.auth.store.Close()
 	}
+	s.connManager.CloseAll()
 
 	if err := s.httpServer.Shutdown(ctx); err != nil {
 		return fmt.Errorf("server shutdown failed: %w", err)

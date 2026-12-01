@@ -230,7 +230,7 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Email</th><th>Role</th><th>Status</th><th>Last connected</th><th></th></tr>
+          <tr><th>Email</th><th>Role</th><th>Status</th><th>Last seen</th><th></th></tr>
         </thead>
         <tbody>
           {{range .Users}}
@@ -259,6 +259,40 @@
         </tbody>
       </table>
     </div>
+  </section>
+
+  <section>
+    <h2>Client tokens</h2>
+    {{if .Tokens}}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>User</th><th>Token</th><th>Logged in</th><th>Last used</th><th></th></tr>
+        </thead>
+        <tbody>
+          {{range .Tokens}}
+          <tr>
+            <td>{{.Email}}</td>
+            <td class="mono muted">{{.ID}}</td>
+            <td>{{since .Created}} ago</td>
+            <td class="muted">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed}} ago{{end}}</td>
+            <td class="actions">
+              <form method="post" action="/admin/tokens" onsubmit="return confirm('Revoke this token of ' + this.email.value + '? Their tunnels are closed; their other machines reconnect.')">
+                <input type="hidden" name="email" value="{{.Email}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="action" value="revoke">
+                <button class="btn danger">Revoke</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="empty">No client tokens.</p>
+    {{end}}
+    <p class="note">Each login of the client gets its own token. A token unused for {{.TokenMaxIdle}} days expires, and its client logs in again.</p>
   </section>
 </main>
 </body>

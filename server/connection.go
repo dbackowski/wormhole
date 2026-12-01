@@ -33,6 +33,7 @@ type Connection struct {
 type tunnelOwner struct {
 	email    string // empty with login disabled
 	clientIP string
+	token    string // the client's token, marked used when the tunnel closes; never shown
 }
 
 // tunnelStats outlive a single connection: a reconnect from the same client

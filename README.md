@@ -126,7 +126,7 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=mysubdomain -loc
 **Optional flags:**
 - `-domain`: Your unique subdomain name: lowercase letters, digits and hyphens, up to 63 characters, no dots. When omitted, the client picks a random 8-character one (e.g. `k3x9q2ma`), shown in the terminal and the Web UI; it stays the same across reconnects but changes on every run
 - `-server`: Server URL (default: https://wormhole.tools, a private server open only to its allowlist). Use a hostname, not an IP address: the client connects to `<domain>.<server host>`, so `-server=http://192.168.1.5:8080` would dial `myapp.192.168.1.5`, which never resolves
-- `-auth-token`: Client token to connect with, instead of logging in through the browser (for scripts and CI). A rejected token makes the client exit rather than start a login
+- `-auth-token`: Client token to connect with, instead of logging in through the browser (for scripts and CI). A rejected token makes the client exit rather than start a login. A token unused for 30 days expires, so a job that runs less often needs a fresh one each time
 - `-webui-port`: Port for the Web UI dashboard (default: 4040)
 - `-version`: Print version and exit
 
@@ -196,6 +196,8 @@ The admin page also shows the server's state: active tunnels with their owner, c
 
 Removing a user revokes their client tokens and closes their open tunnels at once. Their client's reconnect is then refused, and it exits.
 
+The **Client tokens** section lists every token in use, one per client login, with when it was issued and last used. **Revoke** one, say of a lost laptop, to shut that machine out without removing its user, who would lose their reserved domains with it. Revoking closes the user's tunnels; those on their other machines reconnect with their own tokens.
+
 ### Reserved domains
 
 By default anyone on the allowlist can use any free subdomain. In the admin page's **Reserved domains** section you can reserve one for a user, say `damian` for `damian@example.com`: from then on only that user can open a tunnel on `damian.yourdomain.com`. Anyone else is refused with `403`, and their client exits with:
@@ -221,7 +223,7 @@ Logged in as you@gmail.com.
 
 If your email is on the allowlist, the client saves its token to `~/.wormhole/config` (as `AUTH_TOKEN=...`, readable only by you) and connects. Later runs use the saved token. When the server rejects it, for example after an admin removed you and added you back, the client logs in again.
 
-Each login gets its own token, so logging in on a second machine does not log out the first. To log out, delete the `AUTH_TOKEN` line.
+Each login gets its own token, so logging in on a second machine does not log out the first. A token unused for 30 days expires, and the client then logs in again; a tunnel that stays connected counts as use. Deleting the `AUTH_TOKEN` line logs this machine out, but the token stays valid on the server until it expires: if it may have leaked, ask an admin to revoke it.
 
 > **One token for all servers:** The config file holds a single token, which the client sends to whatever `-server` you pass. Logging in to a second server replaces the first server's token, and running against a server you do not trust hands it your token for the first. Use `-auth-token` for any server other than your usual one.
 
