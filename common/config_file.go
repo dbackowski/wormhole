@@ -21,19 +21,31 @@ func DefaultConfigPath() string {
 	return filepath.Join(home, DefaultConfigDir, DefaultConfigFile)
 }
 
-// AuthTokenFromConfigFile returns AUTH_TOKEN from the default config file, or
-// "" if there is none. A file that cannot be read is reported on stderr.
-func AuthTokenFromConfigFile() string {
-	token, err := LoadAuthToken(DefaultConfigPath())
+// bareTokenKey held the token of every server in clients that kept only one.
+const bareTokenKey = "AUTH_TOKEN"
+
+// tokenKey names the token of one server. The origin includes the scheme, so a
+// token obtained over https is never sent to the same host over http.
+func tokenKey(origin string) string {
+	return bareTokenKey + "@" + origin
+}
+
+// AuthTokenFromConfigFile returns the token for the server at origin (see
+// tokenKey) from the default config file, or "" if there is none. A file that
+// cannot be read is reported on stderr.
+func AuthTokenFromConfigFile(origin string) string {
+	token, err := LoadAuthToken(DefaultConfigPath(), origin)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: failed to load config file: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Warning: %v\n", err)
 	}
 	return token
 }
 
-// LoadAuthToken reads AUTH_TOKEN from the config file at path. A missing file
-// or empty path gives "".
-func LoadAuthToken(path string) (string, error) {
+// LoadAuthToken reads the token for the server at origin from the config file
+// at path. A missing file or empty path gives "". A bare AUTH_TOKEN is not
+// used, since it may belong to another server, and is an error if there is no
+// token for origin.
+func LoadAuthToken(path, origin string) (string, error) {
 	if path == "" {
 		return "", nil
 	}
@@ -47,7 +59,7 @@ func LoadAuthToken(path string) (string, error) {
 	}
 	defer file.Close()
 
-	token := ""
+	token, bare := "", false
 	scanner := bufio.NewScanner(file)
 
 	for scanner.Scan() {
@@ -62,8 +74,11 @@ func LoadAuthToken(path string) (string, error) {
 			continue
 		}
 
-		if strings.TrimSpace(key) == "AUTH_TOKEN" {
+		switch strings.TrimSpace(key) {
+		case tokenKey(origin):
 			token = strings.TrimSpace(value)
+		case bareTokenKey:
+			bare = true
 		}
 	}
 
@@ -71,13 +86,16 @@ func LoadAuthToken(path string) (string, error) {
 		return "", fmt.Errorf("reading config file: %w", err)
 	}
 
+	if token == "" && bare {
+		return "", fmt.Errorf("ignoring AUTH_TOKEN in %s: it does not say which server it is for. If it is for this one, rename it to %s", path, tokenKey(origin))
+	}
 	return token, nil
 }
 
-// SaveAuthToken sets AUTH_TOKEN in the config file at path, keeping its other
-// lines. The file holds a credential, so it is written owner-only, and via a
+// SaveAuthToken sets the token for the server at origin in the config file at
+// path, keeping its other lines except a bare AUTH_TOKEN. The file holds a credential, so it is written owner-only, and via a
 // rename so a crash cannot leave it half-written.
-func SaveAuthToken(path, token string) error {
+func SaveAuthToken(path, origin, token string) error {
 	if path == "" {
 		return fmt.Errorf("no home directory to save the token in")
 	}
@@ -90,11 +108,11 @@ func SaveAuthToken(path, token string) error {
 	var lines []string
 	for line := range strings.Lines(string(data)) {
 		key, _, _ := strings.Cut(line, "=")
-		if strings.TrimSpace(key) != "AUTH_TOKEN" {
+		if key = strings.TrimSpace(key); key != tokenKey(origin) && key != bareTokenKey {
 			lines = append(lines, strings.TrimRight(line, "\n"))
 		}
 	}
-	lines = append(lines, "AUTH_TOKEN="+token)
+	lines = append(lines, tokenKey(origin)+"="+token)
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("creating config directory: %w", err)

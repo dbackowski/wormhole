@@ -17,6 +17,9 @@ var version = "dev"
 
 func main() {
 	clientCfg := client.ParseFlags(common.Version(version))
+	if clientCfg.AuthToken != "" {
+		warnTokenInClear(clientCfg)
+	}
 	c, err := client.NewClient(clientCfg)
 
 	// No token yet, or the server stopped accepting it: log in through the
@@ -111,14 +114,23 @@ func main() {
 	c.Shutdown()        //nolint:errcheck
 }
 
+func warnTokenInClear(cfg *client.Config) {
+	if cfg.SendsTokenInClear() {
+		fmt.Fprintf(os.Stderr, "Warning: %s is not encrypted, so anyone on the network path can read your token. Use https.\n", cfg.Origin())
+	}
+}
+
 func loginAndConnect(cfg *client.Config) (*client.Client, error) {
+	if cfg.AuthToken == "" { // otherwise already warned
+		warnTokenInClear(cfg)
+	}
 	token, email, err := client.Login(cfg.ServerURL, os.Stdout)
 	if err != nil {
 		return nil, err
 	}
 	fmt.Printf("Logged in as %s.\n", email)
 
-	if err := common.SaveAuthToken(common.DefaultConfigPath(), token); err != nil {
+	if err := common.SaveAuthToken(common.DefaultConfigPath(), cfg.Origin(), token); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: could not save the token, you will have to log in again next time: %v\n", err)
 	}
 

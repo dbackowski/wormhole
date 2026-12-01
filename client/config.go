@@ -4,9 +4,11 @@ import (
 	"flag"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/dbackowski/wormhole/common"
 )
@@ -41,6 +43,29 @@ func parseURL(rawURL string) (url.URL, error) {
 	return *parsed, nil
 }
 
+// Origin is the server's scheme and host, which its saved token is stored
+// under, or "" for an invalid URL, which NewClient reports.
+func (c *Config) Origin() string {
+	u, err := parseURL(c.ServerURL)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host)
+}
+
+// SendsTokenInClear reports whether a token sent to the server crosses a
+// network unencrypted: plain http to anything but this machine.
+func (c *Config) SendsTokenInClear() bool {
+	u, err := parseURL(c.ServerURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(host)
+	loopback := host == "localhost" || strings.HasSuffix(host, ".localhost") || (ip != nil && ip.IsLoopback())
+	return !loopback
+}
+
 func validateClientConfig(domain, local string, port int) (url.URL, error) {
 	if domain == "" {
 		return url.URL{}, fmt.Errorf("domain is required. Use -domain flag")
@@ -71,7 +96,7 @@ func ParseFlags(version string) *Config {
 	domain := flag.String("domain", "", "Domain to register (e.g., myapp); random if omitted")
 	local := flag.String("local", "", "Local service URL to expose")
 	webUIPort := flag.Int("webui-port", common.DefaultWebUIPort, "Port for the Web UI")
-	authToken := flag.String("auth-token", "", "Token to use instead of browser login (scripts, CI, other servers)")
+	authToken := flag.String("auth-token", "", "Token to use instead of browser login (scripts, CI)")
 	showVersion := flag.Bool("version", false, "Print version and exit")
 
 	flag.Parse()
@@ -94,7 +119,7 @@ func ParseFlags(version string) *Config {
 	}
 
 	if cfg.AuthToken == "" {
-		cfg.AuthToken = common.AuthTokenFromConfigFile()
+		cfg.AuthToken = common.AuthTokenFromConfigFile(cfg.Origin())
 	}
 
 	return cfg

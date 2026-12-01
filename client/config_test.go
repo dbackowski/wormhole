@@ -144,3 +144,30 @@ func TestValidateClientConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigOrigin(t *testing.T) {
+	tests := []struct {
+		server  string
+		origin  string
+		inClear bool
+	}{
+		{"https://wormhole.tools", "https://wormhole.tools", false},
+		{"https://Wormhole.Tools/", "https://wormhole.tools", false},
+		{"http://wormhole.tools", "http://wormhole.tools", true},
+		{"http://tunnel.lan:8080", "http://tunnel.lan:8080", true},
+		{"http://localhost.example.com", "http://localhost.example.com", true},
+		{"http://localhost:8080", "http://localhost:8080", false},
+		{"http://app.localhost:8080", "http://app.localhost:8080", false},
+		{"http://[::1]:8080", "http://[::1]:8080", false},
+		{"not a url", "", false},
+	}
+	for _, tt := range tests {
+		cfg := &Config{ServerURL: tt.server}
+		if got := cfg.Origin(); got != tt.origin {
+			t.Errorf("Origin(%q) = %q, want %q", tt.server, got, tt.origin)
+		}
+		if got := cfg.SendsTokenInClear(); got != tt.inClear {
+			t.Errorf("SendsTokenInClear(%q) = %v, want %v", tt.server, got, tt.inClear)
+		}
+	}
+}
