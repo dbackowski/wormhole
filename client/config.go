@@ -78,7 +78,7 @@ func (c *Config) SendsTokenInClear() bool {
 
 func validateClientConfig(domain, local string, port int) (url.URL, error) {
 	if domain == "" {
-		return url.URL{}, fmt.Errorf("domain is required. Use -domain flag")
+		return url.URL{}, fmt.Errorf("domain is empty")
 	}
 
 	if !common.DomainLabel.MatchString(domain) {

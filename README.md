@@ -17,6 +17,8 @@ Wormhole creates a tunnel between your local development server and the internet
 
 ## Quick Start
 
+This runs a server on your own machine. Without `-server`, the client connects to `wormhole.tools`, which is private (see [Installation](#installation)).
+
 ### 1. Start the server
 ```bash
 go run cmd/server/main.go
