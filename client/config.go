@@ -19,7 +19,17 @@ type Config struct {
 	Local     string
 	WebUIPort int
 	AuthToken string
+
+	// TokenGiven: the token came from -auth-token or AuthTokenEnv, as scripts
+	// and services pass one, so a rejected token is final rather than a reason
+	// to log in through a browser that is not there.
+	TokenGiven bool
 }
+
+// AuthTokenEnv passes the token without putting it in the process's arguments,
+// which other users can read. Set but empty, it still rules out a browser
+// login, so a CI job whose secret is missing fails instead of waiting for one.
+const AuthTokenEnv = "WORMHOLE_AUTH_TOKEN"
 
 func parseURL(rawURL string) (url.URL, error) {
 	if rawURL == "" {
@@ -96,7 +106,7 @@ func ParseFlags(version string) *Config {
 	domain := flag.String("domain", "", "Domain to register (e.g., myapp); random if omitted")
 	local := flag.String("local", "", "Local service URL to expose")
 	webUIPort := flag.Int("webui-port", common.DefaultWebUIPort, "Port for the Web UI")
-	authToken := flag.String("auth-token", "", "Token to use instead of browser login (scripts, CI)")
+	authToken := flag.String("auth-token", "", "Token to use instead of browser login (scripts, CI); see also "+AuthTokenEnv)
 	showVersion := flag.Bool("version", false, "Print version and exit")
 
 	flag.Parse()
@@ -116,6 +126,11 @@ func ParseFlags(version string) *Config {
 
 	if cfg.Domain == "" {
 		cfg.Domain = randomDomain()
+	}
+
+	flag.Visit(func(f *flag.Flag) { cfg.TokenGiven = cfg.TokenGiven || f.Name == "auth-token" })
+	if env, ok := os.LookupEnv(AuthTokenEnv); ok && !cfg.TokenGiven {
+		cfg.AuthToken, cfg.TokenGiven = env, true
 	}
 
 	if cfg.AuthToken == "" {

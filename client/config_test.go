@@ -171,3 +171,39 @@ func TestConfigOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestParseFlags_AuthToken(t *testing.T) {
+	tests := []struct {
+		name      string
+		args      []string
+		env       *string // nil: unset
+		wantToken string
+		wantGiven bool
+	}{
+		{"none", nil, nil, "", false},
+		{"flag", []string{"-auth-token", "from-flag"}, nil, "from-flag", true},
+		{"env", nil, ptr("from-env"), "from-env", true},
+		{"flag beats env", []string{"-auth-token", "from-flag"}, ptr("from-env"), "from-flag", true},
+		{"empty env", nil, ptr(""), "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir()) // no config file token
+			t.Setenv(AuthTokenEnv, "")
+			if tt.env == nil {
+				os.Unsetenv(AuthTokenEnv)
+			} else {
+				os.Setenv(AuthTokenEnv, *tt.env)
+			}
+			flag.CommandLine = flag.NewFlagSet("cmd", flag.ContinueOnError)
+			os.Args = append([]string{"cmd"}, tt.args...)
+
+			cfg := ParseFlags("test")
+			if cfg.AuthToken != tt.wantToken || cfg.TokenGiven != tt.wantGiven {
+				t.Errorf("AuthToken, TokenGiven = %q, %v, want %q, %v", cfg.AuthToken, cfg.TokenGiven, tt.wantToken, tt.wantGiven)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }

@@ -126,11 +126,14 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=mysubdomain -loc
 **Optional flags:**
 - `-domain`: Your unique subdomain name: lowercase letters, digits and hyphens, up to 63 characters, no dots. When omitted, the client picks a random 8-character one (e.g. `k3x9q2ma`), shown in the terminal and the Web UI; it stays the same across reconnects but changes on every run
 - `-server`: Server URL (default: https://wormhole.tools, a private server open only to its allowlist). Use a hostname, not an IP address: the client connects to `<domain>.<server host>`, so `-server=http://192.168.1.5:8080` would dial `myapp.192.168.1.5`, which never resolves
-- `-auth-token`: Client token to connect with, instead of logging in through the browser (for scripts and CI). A rejected token makes the client exit rather than start a login. A token unused for 30 days expires, so a job that runs less often needs a fresh one each time
+- `-auth-token`: Client token to connect with, instead of logging in through the browser (for scripts and CI). A rejected token makes the client exit rather than start a login. A token unused for 30 days expires, so a job that runs less often needs a fresh one each time. Other users on the machine can read the command line, so prefer `WORMHOLE_AUTH_TOKEN`
 - `-webui-port`: Port for the Web UI dashboard (default: 4040)
 - `-version`: Print version and exit
 
-> **Note:** Unlike the server, the client does not read environment variables. It takes its configuration from flags or from `~/.wormhole/config` (see [Authentication](#authentication)).
+**Environment variables:**
+- `WORMHOLE_AUTH_TOKEN`: Same as `-auth-token`, kept out of the process list; the flag takes precedence. Even set but empty, it rules out a browser login, so a CI job whose secret is missing fails at once. Set it per job or service, not in your shell profile: like the flag, it goes to whatever `-server` you pass
+
+The client takes the rest of its configuration from flags or from `~/.wormhole/config` (see [Authentication](#authentication)).
 
 ## Features
 
@@ -225,11 +228,11 @@ If your email is on the allowlist, the client saves its token to `~/.wormhole/co
 
 Each login gets its own token, so logging in on a second machine does not log out the first. A token unused for 30 days expires, and the client then logs in again; a tunnel that stays connected counts as use. Deleting the server's `AUTH_TOKEN@...` line logs this machine out, but the token stays valid on the server until it expires: if it may have leaked, ask an admin to revoke it.
 
-The config file holds one token per server, and the client sends a token only to the server that issued it, over the same scheme (`http` or `https`). It warns before sending one over plain `http` to another machine, where anyone on the network path can read it. A token given with `-auth-token` goes to whatever `-server` you pass.
+The config file holds one token per server, and the client sends a token only to the server that issued it, over the same scheme (`http` or `https`). It warns before sending one over plain `http` to another machine, where anyone on the network path can read it. A token given with `-auth-token` or `WORMHOLE_AUTH_TOKEN` goes to whatever `-server` you pass.
 
 Clients up to `v1.0.10` saved a single `AUTH_TOKEN=...` line that does not name its server. It is no longer used, and the next login removes it: log in again or, on a machine without a browser, rename it to `AUTH_TOKEN@https://yourdomain.com=...` for the server it came from.
 
-The browser is sent back to a temporary listener on `127.0.0.1`, so it must run on the same machine as the client. On a machine you reach over SSH, log in on your own computer and copy `~/.wormhole/config` over, or pass the token with `-auth-token`.
+The browser is sent back to a temporary listener on `127.0.0.1`, so it must run on the same machine as the client. On a machine you reach over SSH, log in on your own computer and copy `~/.wormhole/config` over, or pass the token in `WORMHOLE_AUTH_TOKEN`.
 
 ## How it works
 

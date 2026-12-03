@@ -102,16 +102,32 @@ func TestMain_UnauthorizedFlagTokenDoesNotLogIn(t *testing.T) {
 	defer srv.Close()
 	serverURL := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
 
-	cmd := exec.Command(bin, "-server="+serverURL, "-domain=myapp", "-local=http://localhost:3000", "-auth-token=wrong")
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
-	out, err := cmd.CombinedOutput()
-	if _, ok := err.(*exec.ExitError); !ok {
-		t.Fatalf("expected exit error, got %v\n%s", err, out)
-	}
-	if !strings.Contains(string(out), "authentication failed") {
-		t.Errorf("output missing auth error: %s", out)
-	}
-	if strings.Contains(string(out), "Log in to") {
-		t.Errorf("started a browser login for a -auth-token token: %s", out)
+	// The env var counts as given even when empty, as a missing CI secret is.
+	for name, given := range map[string][]string{
+		"flag":      {"-auth-token=wrong"},
+		"env":       {"WORMHOLE_AUTH_TOKEN=wrong"},
+		"empty env": {"WORMHOLE_AUTH_TOKEN="},
+	} {
+		t.Run(name, func(t *testing.T) {
+			args := []string{"-server=" + serverURL, "-domain=myapp", "-local=http://localhost:3000"}
+			env := append(os.Environ(), "HOME="+t.TempDir())
+			if name == "flag" {
+				args = append(args, given...)
+			} else {
+				env = append(env, given...)
+			}
+			cmd := exec.Command(bin, args...)
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			if _, ok := err.(*exec.ExitError); !ok {
+				t.Fatalf("expected exit error, got %v\n%s", err, out)
+			}
+			if !strings.Contains(string(out), "authentication failed") {
+				t.Errorf("output missing auth error: %s", out)
+			}
+			if strings.Contains(string(out), "Log in to") {
+				t.Errorf("started a browser login for a given token: %s", out)
+			}
+		})
 	}
 }

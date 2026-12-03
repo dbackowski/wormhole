@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -23,9 +22,9 @@ func main() {
 	c, err := client.NewClient(clientCfg)
 
 	// No token yet, or the server stopped accepting it: log in through the
-	// browser. Not for a token given with -auth-token, which is how scripts and
-	// CI connect, where a browser would only hang the run.
-	if errors.Is(err, client.ErrUnauthorized) && !flagSet("auth-token") {
+	// browser. Not for a token given with -auth-token or WORMHOLE_AUTH_TOKEN,
+	// which is how scripts and CI connect, where a browser would only hang the run.
+	if errors.Is(err, client.ErrUnauthorized) && !clientCfg.TokenGiven {
 		c, err = loginAndConnect(clientCfg)
 	}
 
@@ -136,9 +135,4 @@ func loginAndConnect(cfg *client.Config) (*client.Client, error) {
 
 	cfg.AuthToken = token
 	return client.NewClient(cfg)
-}
-
-func flagSet(name string) (set bool) {
-	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })
-	return set
 }
