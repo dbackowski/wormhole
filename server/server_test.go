@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,6 +50,17 @@ func TestNewServer_InvalidConfig(t *testing.T) {
 	_, err := NewServer(&Config{Port: 0})
 	if err == nil {
 		t.Error("expected error for invalid config, got nil")
+	}
+}
+
+// A public server must not come up open because its secrets went missing.
+func TestNewServer_HostWithoutLoginNeedsNoLogin(t *testing.T) {
+	_, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools"})
+	if err == nil || !strings.Contains(err.Error(), "-no-login") {
+		t.Errorf("NewServer() error = %v, want a refusal naming -no-login", err)
+	}
+	if _, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools", NoLogin: true}); err != nil {
+		t.Errorf("NewServer() with NoLogin error = %v", err)
 	}
 }
 
@@ -431,7 +443,7 @@ func TestRouteRequest_UnknownPathOnBareHost(t *testing.T) {
 }
 
 func TestRouteRequest_ConfiguredHostMatchesBare(t *testing.T) {
-	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools"})
+	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools", NoLogin: true})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}
@@ -447,7 +459,7 @@ func TestRouteRequest_ConfiguredHostMatchesBare(t *testing.T) {
 }
 
 func TestRouteRequest_ConfiguredHost_SubdomainTunneled(t *testing.T) {
-	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools"})
+	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools", NoLogin: true})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}
@@ -463,7 +475,7 @@ func TestRouteRequest_ConfiguredHost_SubdomainTunneled(t *testing.T) {
 }
 
 func TestRouteRequest_ConfiguredHost_IgnoresPort(t *testing.T) {
-	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools"})
+	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools", NoLogin: true})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}
@@ -482,7 +494,7 @@ func TestRouteRequest_ConfiguredHost_IgnoresPort(t *testing.T) {
 // Host, which must reach /health even with -host set. A foreign domain still
 // must not.
 func TestRouteRequest_ConfiguredHost_ProbeHosts(t *testing.T) {
-	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools"})
+	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools", NoLogin: true})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}

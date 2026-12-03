@@ -125,6 +125,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setupAuth(cfg *Config) error {
 	if cfg.GoogleClientID == "" && cfg.GoogleClientSecret == "" {
+		// A public server whose secrets went missing would otherwise come up
+		// open, for anyone to serve phishing pages from on its domain.
+		if s.host != "" && !cfg.NoLogin {
+			return fmt.Errorf("invalid configuration: login is disabled. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or pass -no-login to let anyone open tunnels on %s", s.host)
+		}
 		s.Logger.Warn("Login disabled: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set, so any client can connect")
 		return nil
 	}

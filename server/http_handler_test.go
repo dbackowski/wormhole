@@ -241,7 +241,7 @@ func TestPrepareRequestHeaders_ForwardedProtoDefaultsHTTP(t *testing.T) {
 }
 
 func TestPrepareRequestHeaders_ForwardedProtoHTTPSWhenHostSet(t *testing.T) {
-	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools"})
+	s, err := NewServer(&Config{Port: 9999, Host: "wormhole.tools", NoLogin: true})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}

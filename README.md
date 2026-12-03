@@ -105,6 +105,7 @@ go run cmd/server/main.go -port=8080
 **Optional flags:**
 - `-port`: Port to run the server on (default: 8080)
 - `-host`: Public hostname of this server (e.g. `wormhole.tools`). When set, `/health` and `/admin` are only served on this host (or when addressed by IP or as `localhost`, so health probes work); requests to `<name>.<host>` are tunneled to the matching client, and any other `Host` (a foreign domain, a nested subdomain) is rejected with `400`. **Required for any deployment on a real domain** — see the note below.
+- `-no-login`: Let a server with `-host` run without Google login, so that anyone can open tunnels on your domain. Without it, a server with `-host` refuses to start unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, so missing secrets cannot leave it open by accident
 - `-db`: SQLite database holding the allowlist and client tokens (default: `wormhole.db` in the working directory; the Docker image uses `/data/wormhole.db`). Only used when login is enabled, see [Authentication](#authentication)
 - `-debug`: Enable debug logging. Each request adds its header names, never header values or bodies; query strings are left out at every level
 - `-version`: Print version and exit
@@ -180,7 +181,7 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=myapp -local=htt
 
 ## Authentication
 
-When `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, clients must log in with Google, and only emails on the server's allowlist get in. Without them, login is disabled and any client can connect, which suits local development.
+When `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, clients must log in with Google, and only emails on the server's allowlist get in. Without them, login is disabled and any client can connect, which suits local development. A server with `-host` set refuses to start without them unless you pass `-no-login`: an open server on a public domain is soon found and used to host phishing pages under your name.
 
 ### Setting up Google login
 
