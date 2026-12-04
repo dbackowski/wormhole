@@ -14,10 +14,13 @@ Wormhole creates a tunnel between your local development server and the internet
 - Test webhooks and APIs that require public URLs
 - Demo your work-in-progress applications
 - Access your local development environment from anywhere
+- Point a mobile app at your local API
+
+**Contents:** [Quick Start](#quick-start) · [Installation](#installation) · [Usage](#usage) · [Features](#features) · [Web UI](#web-ui) · [Authentication](#authentication) · [How it works](#how-it-works) · [Server Endpoints](#server-endpoints) · [Self-Hosting](#self-hosting) · [Limitations](#limitations) · [Requirements](#requirements)
 
 ## Quick Start
 
-This runs a server on your own machine. Without `-server`, the client connects to `wormhole.tools`, which is private (see [Installation](#installation)).
+This needs Go 1.26 or later, and runs a server on your own machine. Without `-server`, the client connects to `wormhole.tools`, which is private (see [Installation](#installation)).
 
 ### 1. Start the server
 ```bash
@@ -29,7 +32,7 @@ go run cmd/server/main.go
 go run cmd/client/main.go -server=http://localhost:8080 -domain=myapp -local=http://localhost:3000
 ```
 
-If the client fails with `lookup myapp.localhost ...: no such host`, your system does not resolve subdomains of `localhost` (common on Linux without systemd-resolved, and in containers). Add the name to `/etc/hosts`, which takes no wildcards, so pass `-domain` to keep it the same:
+If the client fails with `lookup myapp.localhost ...: no such host`, your system does not resolve subdomains of `localhost` (common on Linux without systemd-resolved, and in containers). `/etc/hosts` takes no wildcards, so use a fixed `-domain` and add that name:
 
 ```bash
 echo '127.0.0.1 myapp.localhost' | sudo tee -a /etc/hosts
@@ -71,6 +74,8 @@ tar -xzf wormhole-client-darwin-arm64.tar.gz
 xattr -c wormhole
 ./wormhole -server=https://yourdomain.com -domain=myapp -local=http://localhost:3000
 ```
+
+To run `wormhole` from anywhere, move it onto your `PATH`, e.g. `sudo mv wormhole /usr/local/bin/`.
 
 ### Build from Source
 
@@ -151,13 +156,6 @@ The client takes the rest of its configuration from flags or from `~/.wormhole/c
 ✅ **Live Terminal View** - The client lists recent requests in the terminal, as many as fit the window; press `q` to quit, `c` to clear. Without a terminal (CI, a service manager, output redirected to a file) it prints a plain line per finished request and per connection change instead  
 ✅ **Web UI Dashboard** - Monitor tunneled requests in a browser at `http://localhost:4040`  
 ✅ **Google Login** - Only emails on an allowlist you manage at `/admin` can open tunnels  
-
-## Example Use Cases
-
-- **Frontend Development**: Share your React/Vue/Angular app with team members
-- **API Testing**: Test webhook endpoints from external services
-- **Mobile Development**: Test your local API with mobile apps
-- **Client Demos**: Show work-in-progress to clients without deployment
 
 ## Web UI
 
@@ -283,9 +281,9 @@ To run your own Wormhole server, you need:
 
 1. **Wildcard DNS** - Point `*.yourdomain.com` to your server so that subdomain-based routing works
 2. **TLS termination** - Wormhole does not handle TLS natively. Use a reverse proxy like Caddy or nginx to terminate TLS. It needs a certificate for `*.yourdomain.com` as well as `yourdomain.com`, and Let's Encrypt issues wildcard certificates only through a DNS challenge, so the proxy needs API access to your DNS provider
-3. **Run the server** with `-host` set to your public hostname so apex requests (`/health`, `/admin`) are routed correctly:
+3. **Run the server** with `-host` set to your public hostname so apex requests (`/health`, `/admin`) are routed correctly, and with Google login set up (see [Authentication](#setting-up-google-login)). With `-host`, the server refuses to start without login unless you pass `-no-login`:
    ```bash
-   ./wormhole-server -port=8080 -host=yourdomain.com
+   GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ./wormhole-server -port=8080 -host=yourdomain.com
    ```
 
 For example with Caddy and Cloudflare DNS. The DNS challenge needs a Caddy built with its DNS module: `xcaddy build --with github.com/caddy-dns/cloudflare`.
@@ -302,7 +300,35 @@ yourdomain.com, *.yourdomain.com {
 }
 ```
 
-Caddy forwards WebSockets and sets `X-Forwarded-For`, `-Proto` and `-Host` itself. With nginx, forward the `Upgrade` and `Connection` headers for WebSockets, and turn off `proxy_buffering` and `proxy_request_buffering`: by default nginx holds whole bodies, which delays streamed responses and uploads.
+Caddy forwards WebSockets and sets `X-Forwarded-For`, `-Proto` and `-Host` itself. nginx needs more of it spelled out: the original `Host` (the server routes on it), the WebSocket headers, no buffering (by default nginx holds whole bodies, which delays streamed responses and uploads) and no body size cap:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+	default upgrade;
+	''      close;
+}
+
+server {
+	listen 443 ssl;
+	server_name yourdomain.com *.yourdomain.com;
+	# ssl_certificate and ssl_certificate_key: a certificate covering both names
+
+	location / {
+		proxy_pass http://127.0.0.1:8080;
+		proxy_http_version 1.1;
+		proxy_set_header Host $host;
+		proxy_set_header Upgrade $http_upgrade;
+		proxy_set_header Connection $connection_upgrade;
+		proxy_set_header X-Forwarded-For $remote_addr;
+		proxy_set_header X-Forwarded-Proto $scheme;
+		proxy_buffering off;
+		proxy_request_buffering off;
+		client_max_body_size 0;
+		# Idle event streams and WebSockets would otherwise be cut after 60 s.
+		proxy_read_timeout 1h;
+	}
+}
+```
 
 > **Shared servers and cookies:** All tunnels on your server are subdomains of one domain, so unless that domain is on the [Public Suffix List](https://publicsuffix.org/), browsers treat them as one site. Any tunnel can then set cookies (via `Set-Cookie` or JavaScript) that every other tunnel receives, enabling session fixation and CSRF-token overwrites, and `SameSite` does not separate them. This does not matter if only you or your team use the server. If untrusted users share it, [submit your domain to the list](https://github.com/publicsuffix/list/wiki/Guidelines) (private section).
 
@@ -315,8 +341,6 @@ docker build -t wormhole .
 docker run -p 8080:8080 -v wormhole-data:/data -e WORMHOLE_HOST=yourdomain.com \
   -e GOOGLE_CLIENT_ID=... -e GOOGLE_CLIENT_SECRET=... wormhole
 ```
-
-The server reads `WORMHOLE_HOST` from the environment (equivalent to the `-host` flag, which takes precedence), and `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from the environment only, so the secret stays out of the process command line.
 
 ### Fly.io
 
