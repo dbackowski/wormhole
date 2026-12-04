@@ -35,6 +35,7 @@ func (s *Server) tunnelUpgrade(w http.ResponseWriter, r *http.Request, connectio
 		http.Error(w, "too many open WebSocket connections", http.StatusServiceUnavailable)
 		return
 	}
+	s.countRequest(connection)
 
 	// Until Pipe takes over, any exit leaves the client holding a stream (or a
 	// handshake in flight) for this UUID. Pipe removes the stream itself, so

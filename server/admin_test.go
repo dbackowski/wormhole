@@ -368,6 +368,12 @@ func TestAdminRevokeToken(t *testing.T) {
 	if err == nil || errors.As(err, &netErr) && netErr.Timeout() {
 		t.Errorf("tunnel still open after revoking its token: %v", err)
 	}
+
+	// A second click finds nothing to revoke, and says so.
+	w := serve(s, http.MethodPost, "/admin/tokens", form, session)
+	if loc := w.Header().Get("Location"); loc != "/admin?error=token_gone" {
+		t.Errorf("revoking twice: Location = %q, want the token_gone error", loc)
+	}
 }
 
 // A tunnel open longer than TokenMaxIdle must still be able to reconnect.

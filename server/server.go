@@ -136,6 +136,9 @@ func (s *Server) setupAuth(cfg *Config) error {
 	if cfg.GoogleClientID == "" || cfg.GoogleClientSecret == "" {
 		return errors.New("invalid configuration: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together")
 	}
+	if cfg.NoLogin {
+		s.Logger.Warn("Ignoring -no-login: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set, so login is enabled")
+	}
 
 	store, err := OpenStore(cfg.DBPath)
 	if err != nil {

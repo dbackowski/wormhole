@@ -21,6 +21,7 @@ var adminErrors = map[string]string{
 	"invalid_domain": "Enter a domain name: lowercase letters, digits and hyphens, up to 63.",
 	"unknown_user":   "Reserve domains only for users on the list.",
 	"domain_taken":   "That domain is already reserved. Release it first to give it to someone else.",
+	"token_gone":     "That token was already revoked or has expired.",
 }
 
 func redirectAdminError(w http.ResponseWriter, r *http.Request, code string) {
@@ -189,7 +190,13 @@ func (s *Server) handleAdminTokens(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown action", http.StatusBadRequest)
 		return
 	}
-	if err := s.auth.store.RevokeToken(email, id); err != nil {
+	err := s.auth.store.RevokeToken(email, id)
+	if errors.Is(err, errTokenNotFound) {
+		// Nothing changed, so the user's tunnels stay open.
+		redirectAdminError(w, r, "token_gone")
+		return
+	}
+	if err != nil {
 		s.Logger.Error("Revoking token failed", "email", email, "token", id, "error", err)
 		redirectAdminError(w, r, "internal")
 		return

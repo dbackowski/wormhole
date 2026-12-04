@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS domains (
 var (
 	errLastAdmin      = errors.New("cannot remove the last admin")
 	errDomainReserved = errors.New("domain is already reserved")
+	errTokenNotFound  = errors.New("no such token")
 )
 
 // Store holds the allowlist and the CLI tokens issued to it.
@@ -233,10 +234,17 @@ func (st *Store) Tokens() ([]Token, error) {
 	return tokens, rows.Err()
 }
 
-// RevokeToken deletes the token of email listed under id.
+// RevokeToken deletes the token of email listed under id. One already gone
+// (revoked twice, expired, or its user removed) gives errTokenNotFound.
 func (st *Store) RevokeToken(email, id string) error {
-	_, err := st.db.Exec(`DELETE FROM tokens WHERE email = ? AND lower(hex(substr(hash, 1, 8))) = ?`, email, id)
-	return err
+	res, err := st.db.Exec(`DELETE FROM tokens WHERE email = ? AND lower(hex(substr(hash, 1, 8))) = ?`, email, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errTokenNotFound
+	}
+	return nil
 }
 
 // Domain is a subdomain reserved for one user.

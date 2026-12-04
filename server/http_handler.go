@@ -36,9 +36,6 @@ func (s *Server) tunnelRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	s.requests.Add(1)
-	connection.stats.served.Add(1)
-
 	if websocket.IsWebSocketUpgrade(r) {
 		s.tunnelUpgrade(w, r, connection, domain)
 		return
@@ -57,6 +54,7 @@ func (s *Server) tunnelHTTP(w http.ResponseWriter, r *http.Request, connection *
 		http.Error(w, "too many concurrent requests", http.StatusServiceUnavailable)
 		return
 	}
+	s.countRequest(connection)
 
 	requestMsg := &common.Message{
 		Type:    common.MessageTypeHTTPRequest,
@@ -124,6 +122,12 @@ func (s *Server) tunnelHTTP(w http.ResponseWriter, r *http.Request, connection *
 	if responseMsg != nil {
 		complete = s.writeStreamedResponse(w, rc, responseMsg, st)
 	}
+}
+
+// countRequest records a request the tunnel accepted, for the admin page.
+func (s *Server) countRequest(connection *Connection) {
+	s.requests.Add(1)
+	connection.stats.served.Add(1)
 }
 
 // idleReader gives each read of an upload its own deadline, so a large body
