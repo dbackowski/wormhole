@@ -2,8 +2,10 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -44,6 +46,30 @@ func newTestServerWithAuth(t *testing.T, token string) *Server {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// The setup link must open as logged: a bare path cannot be clicked.
+func TestSetupAuth_LogsFullSetupLink(t *testing.T) {
+	for _, tc := range []struct{ host, want string }{
+		{"", `url="http://localhost:9999/admin/setup?code=`},
+		{"wormhole.tools", `url="https://wormhole.tools/admin/setup?code=`},
+	} {
+		var logs bytes.Buffer
+		s := &Server{Logger: slog.New(slog.NewTextHandler(&logs, nil)), host: tc.host}
+		err := s.setupAuth(&Config{
+			Port:               9999,
+			GoogleClientID:     "client-id",
+			GoogleClientSecret: "client-secret",
+			DBPath:             filepath.Join(t.TempDir(), "wormhole.db"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.auth.store.Close()
+		if !strings.Contains(logs.String(), tc.want) {
+			t.Errorf("host %q: log = %q, want it to contain %q", tc.host, logs.String(), tc.want)
+		}
+	}
 }
 
 func TestNewServer_InvalidConfig(t *testing.T) {

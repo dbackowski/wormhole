@@ -189,7 +189,7 @@ When `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, clients must log in 
 2. Start the server with the client ID and secret in the environment (see [Docker](#docker) and [Fly.io](#flyio)).
 3. On first start the database has no admin, and the server logs a one-time setup link:
    ```
-   level=WARN msg="No admin yet. Open this link and log in with Google to become the admin" url=https://yourdomain.com/admin/setup?code=...
+   level=WARN msg="No admin yet. Open this link and log in with Google to become the admin" url="https://yourdomain.com/admin/setup?code=..."
    ```
    Open it and log in with Google: that account becomes the admin. A restart before then logs a new link, and the old one stops working.
 4. Manage the allowlist at `https://yourdomain.com/admin`: add or remove emails and make other users admins. There is always at least one admin. Admins are on the allowlist too.
