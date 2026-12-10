@@ -51,6 +51,12 @@ func (s *Server) ServeWebSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, msg, status)
 		return
 	}
+	// Recorded once here rather than by each admit check, which only reads.
+	if s.auth != nil {
+		if err := s.auth.store.TouchToken(bearerToken(r)); err != nil {
+			s.Logger.Warn("Recording token use failed", "domain", domain, "error", err)
+		}
+	}
 
 	conn, err := upgrader.Upgrade(w, r, http.Header{common.ProtocolHeader: {common.ProtocolVersion}})
 	if err != nil {

@@ -182,11 +182,12 @@ func (st *Store) CreateToken(email string) (string, error) {
 	return token, err
 }
 
-// TokenEmail returns the email a token belongs to and records its use. A token
-// that expired, was revoked, or belonged to a removed user gives ok=false.
+// TokenEmail returns the email a token belongs to, without recording its use
+// (see TouchToken). A token that expired, was revoked, or belonged to a removed
+// user gives ok=false.
 func (st *Store) TokenEmail(token string) (email string, ok bool, err error) {
-	err = st.db.QueryRow(`UPDATE tokens SET last_used_at = ? WHERE hash = ? AND `+tokenLive+` RETURNING email`,
-		time.Now().Unix(), tokenHash(token), tokenCutoff()).Scan(&email)
+	err = st.db.QueryRow(`SELECT email FROM tokens WHERE hash = ? AND `+tokenLive,
+		tokenHash(token), tokenCutoff()).Scan(&email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -194,7 +195,7 @@ func (st *Store) TokenEmail(token string) (email string, ok bool, err error) {
 }
 
 // TouchToken records a use of token without checking it, for a tunnel that
-// closes: it was valid when the tunnel opened. A revoked token stays gone.
+// opens or closes: it was valid when the tunnel opened. A revoked token stays gone.
 func (st *Store) TouchToken(token string) error {
 	_, err := st.db.Exec(`UPDATE tokens SET last_used_at = ? WHERE hash = ?`, time.Now().Unix(), tokenHash(token))
 	return err

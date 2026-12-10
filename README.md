@@ -20,7 +20,7 @@ Wormhole creates a tunnel between your local development server and the internet
 
 ## Quick Start
 
-This needs Go 1.26 or later, and runs a server on your own machine. Without `-server`, the client connects to `wormhole.tools`, which is private (see [Installation](#installation)).
+This needs Go 1.26 or later, and runs a server on your own machine.
 
 ### 1. Start the server
 ```bash
@@ -111,7 +111,7 @@ go run cmd/server/main.go -port=8080
 
 **Optional flags:**
 - `-port`: Port to run the server on (default: 8080)
-- `-host`: Public hostname of this server (e.g. `wormhole.tools`). When set, `/health` and `/admin` are only served on this host (or when addressed by IP or as `localhost`, so health probes work); requests to `<name>.<host>` are tunneled to the matching client, and any other `Host` (a foreign domain, a nested subdomain) is rejected with `400`. **Required for any deployment on a real domain** — see the note below.
+- `-host`: Public hostname of this server (e.g. `wormhole.tools`). When set, `/health` and `/admin` are only served on this host (or when addressed by IP or as `localhost`, so health probes work); requests to `<name>.<host>` are tunneled to the matching client, and any other `Host` (a foreign domain, a nested subdomain) is rejected with `400`. **Required for any deployment on a real domain**: without it, any `Host` containing a dot is treated as a tunnel subdomain. That suits local development (`*.localhost`), but on a real domain requests to your apex (e.g. `wormhole.tools/health`) return `502` instead of reaching `/health` and `/admin`, and the apex's first label (`wormhole`) shadows any client claiming that subdomain.
 - `-no-login`: Let a server with `-host` run without Google login, so that anyone can open tunnels on your domain. Without it, a server with `-host` refuses to start unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, so missing secrets cannot leave it open by accident
 - `-db`: SQLite database holding the allowlist and client tokens (default: `wormhole.db` in the working directory; the Docker image uses `/data/wormhole.db`). Only used when login is enabled, see [Authentication](#authentication)
 - `-debug`: Enable debug logging. Each request adds its header names, never header values or bodies; query strings are left out at every level
@@ -120,8 +120,6 @@ go run cmd/server/main.go -port=8080
 **Environment variables:**
 - `WORMHOLE_HOST`: Same as `-host`; the flag takes precedence
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: Enable Google login, see [Authentication](#authentication). Read from the environment only, to keep the secret off the command line
-
-> **Note on `-host`:** When `-host` is unset, the server falls back to a heuristic — any `Host` containing a dot is treated as a tunnel subdomain. This works for local development (`*.localhost`), but on a real domain it has two consequences: requests to your apex (e.g. `wormhole.tools/health`) are treated as a tunnel and return `502` instead of serving `/health` and `/admin`, and the apex's first label (`wormhole`) becomes a reserved subdomain that shadows any client claiming it. Set `-host` to your public hostname in production to route exactly.
 
 ### Client Options
 ```bash
@@ -133,7 +131,7 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=mysubdomain -loc
 
 **Optional flags:**
 - `-domain`: Your unique subdomain name: lowercase letters, digits and hyphens, up to 63 characters, no dots. When omitted, the client picks a random 8-character one (e.g. `k3x9q2ma`), shown in the terminal and the Web UI; it stays the same across reconnects but changes on every run
-- `-server`: Server URL (default: https://wormhole.tools, a private server open only to its allowlist). Use a hostname, not an IP address: the client connects to `<domain>.<server host>`, so `-server=http://192.168.1.5:8080` would dial `myapp.192.168.1.5`, which never resolves
+- `-server`: Server URL (default: `https://wormhole.tools`, which is private, see [Installation](#installation)). Use a hostname, not an IP address: the client connects to `<domain>.<server host>`, so `-server=http://192.168.1.5:8080` would dial `myapp.192.168.1.5`, which never resolves
 - `-auth-token`: Client token to connect with, instead of logging in through the browser (for scripts and CI). A rejected token makes the client exit rather than start a login. A token unused for 30 days expires, so a job that runs less often needs a fresh one each time. Other users on the machine can read the command line, so prefer `WORMHOLE_AUTH_TOKEN`
 - `-webui-port`: Port for the Web UI dashboard (default: 4040)
 - `-version`: Print version and exit
@@ -281,7 +279,7 @@ To run your own Wormhole server, you need:
 
 1. **Wildcard DNS** - Point `*.yourdomain.com` to your server so that subdomain-based routing works
 2. **TLS termination** - Wormhole does not handle TLS natively. Use a reverse proxy like Caddy or nginx to terminate TLS. It needs a certificate for `*.yourdomain.com` as well as `yourdomain.com`, and Let's Encrypt issues wildcard certificates only through a DNS challenge, so the proxy needs API access to your DNS provider
-3. **Run the server** with `-host` set to your public hostname so apex requests (`/health`, `/admin`) are routed correctly, and with Google login set up (see [Authentication](#setting-up-google-login)). With `-host`, the server refuses to start without login unless you pass `-no-login`:
+3. **Run the server** with `-host` set to your public hostname (see [Server Options](#server-options)) and Google login set up (see [Authentication](#setting-up-google-login)):
    ```bash
    GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ./wormhole-server -port=8080 -host=yourdomain.com
    ```

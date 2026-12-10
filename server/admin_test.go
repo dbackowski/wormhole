@@ -376,6 +376,27 @@ func TestAdminRevokeToken(t *testing.T) {
 	}
 }
 
+// Looking a token up only reads; connecting records the use.
+func TestConnect_RecordsTokenUse(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret")
+	st := s.auth.store
+	lastUsed := func() (n int64) {
+		t.Helper()
+		if err := st.db.QueryRow(`SELECT COALESCE(last_used_at, 0) FROM tokens WHERE hash = ?`, tokenHash("secret")).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	if _, ok, _ := st.TokenEmail("secret"); !ok || lastUsed() != 0 {
+		t.Fatalf("TokenEmail: ok=%v last_used_at=%d, want ok and no use recorded", ok, lastUsed())
+	}
+	connectTunnel(t, s)
+	if lastUsed() == 0 {
+		t.Error("connecting did not record the token's use")
+	}
+}
+
 // A tunnel open longer than TokenMaxIdle must still be able to reconnect.
 func TestTunnelClose_RecordsTokenUse(t *testing.T) {
 	s := newTestServerWithAuth(t, "secret")
