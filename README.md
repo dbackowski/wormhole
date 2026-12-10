@@ -139,7 +139,7 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=mysubdomain -loc
 **Environment variables:**
 - `WORMHOLE_AUTH_TOKEN`: Same as `-auth-token`, kept out of the process list; the flag takes precedence. Even set but empty, it rules out a browser login, so a CI job whose secret is missing fails at once. Set it per job or service, not in your shell profile: like the flag, it goes to whatever `-server` you pass
 
-The client takes the rest of its configuration from flags or from `~/.wormhole/config` (see [Authentication](#authentication)).
+`~/.wormhole/config` holds only the tokens saved by logging in (see [Authentication](#authentication)); everything else comes from the flags above.
 
 ## Features
 
@@ -269,9 +269,9 @@ Statuses the server returns for tunneled requests, rather than passing through f
 | Status | Meaning |
 |--------|---------|
 | `400 Bad Request` | The `Host` is not `<name>.<host>` for the server's `-host`, such as a foreign domain or a nested subdomain; or the request body stalled for 30 seconds or broke off mid-upload |
-| `502 Bad Gateway` | No client is connected for the subdomain, the tunnel dropped mid-request, or the local server was unreachable or sent no response headers within 10 seconds |
+| `502 Bad Gateway` | No client is connected for the subdomain, the tunnel dropped mid-request, or the local server was unreachable or sent no response headers within 30 seconds |
 | `503 Service Unavailable` | The tunnel is already carrying 64 concurrent requests, or already has 100 open WebSockets |
-| `504 Gateway Timeout` | No response headers from the client within 15 seconds of the request body arriving |
+| `504 Gateway Timeout` | No response headers from the client within 35 seconds of the request body arriving |
 
 ## Self-Hosting
 
@@ -371,7 +371,7 @@ For automatic deploys on push to main, set `FLY_API_TOKEN` as a GitHub secret.
 - **Throughput per request is bounded by the window** - Each body and WebSocket may have 256 KB in flight before the receiving side acknowledges it, so one transfer moves at most 256 KB per round trip to the server, about 8 MB/s at 30 ms. A slow reader slows only its own transfer, never the rest of the tunnel
 - **WebSockets end when the tunnel drops** - If the client loses its connection to the server, its open sockets are closed; your app's own reconnect logic takes over from there
 - **No built-in TLS** - Requires a reverse proxy for HTTPS
-- **10 second response header timeout** - Your local server has 10 seconds from receiving the whole request body to send its response headers, or the client returns `502 Bad Gateway`; the server independently stops waiting after 15 seconds and returns `504 Gateway Timeout`. The body itself has no time limit, so a long download or an event stream runs as long as it needs. An upload that stalls for 30 seconds is cut off with `400 Bad Request`
+- **30 second response header timeout** - Your local server has 30 seconds from receiving the whole request body to send its response headers, or the client returns `502 Bad Gateway`; the server independently stops waiting after 35 seconds and returns `504 Gateway Timeout`. The body itself has no time limit, so a long download or an event stream runs as long as it needs. An upload that stalls for 30 seconds is cut off with `400 Bad Request`
 - **64 concurrent requests per tunnel** - Beyond that the tunnel returns `503 Service Unavailable` until a slot frees up. A request holds its slot until its response body has been sent, so each open Server-Sent Events connection takes one. Requests reach your local app as soon as their headers arrive, so a burst opens as many connections to it at once; a server with a tiny connection queue (Python's `http.server` queues 5) may refuse some
 - **Request history keeps the last 500 requests** - Older ones drop out of the terminal view and the Web UI. Each stored body is cut to its first 64 KB; the Web UI says when one was truncated. Your app always receives the full body
 - **Redirects are passed through unchanged** - The client does not follow redirects from your local server. A `Location` header pointing at `http://localhost:3000` is sent to the browser as-is, taking it off the tunnel. Configure your app to emit relative redirects, or to build absolute URLs from the `X-Forwarded-Host` and `X-Forwarded-Proto` headers

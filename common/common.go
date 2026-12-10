@@ -11,12 +11,15 @@ import (
 )
 
 const (
-	MinValidPort             = 1
-	MaxValidPort             = 65535
-	DefaultServerPort        = 8080
-	DefaultWebUIPort         = 4040
-	DefaultClientServerURL   = "https://wormhole.tools"
-	RequestTimeout           = 10 * time.Second
+	MinValidPort           = 1
+	MaxValidPort           = 65535
+	DefaultServerPort      = 8080
+	DefaultWebUIPort       = 4040
+	DefaultClientServerURL = "https://wormhole.tools"
+	// Long enough for a dev server's first, compiling request; short of the 60 s
+	// after which proxies in front of the server (nginx, load balancers) commonly
+	// cut a response that has not started.
+	RequestTimeout           = 30 * time.Second
 	RequestTimeoutGrace      = 5 * time.Second
 	RequestTimeoutBuffer     = RequestTimeout + RequestTimeoutGrace
 	ClientRequestHistorySize = 500
