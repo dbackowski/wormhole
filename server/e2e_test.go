@@ -223,9 +223,16 @@ func TestE2E_CutResponseIsNotComplete(t *testing.T) {
 	}
 }
 
+// The app answers first and reads the upload after. An app that hangs up
+// without reading it races Go's Transport, which may then report its write
+// error instead of the response (golang/go#11745), so it is not tested here.
 func TestE2E_EarlyResponseDuringUpload(t *testing.T) {
 	e := startE2E(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		rc.EnableFullDuplex() //nolint:errcheck
 		http.Error(w, "too big", http.StatusRequestEntityTooLarge)
+		rc.Flush()                  //nolint:errcheck
+		io.Copy(io.Discard, r.Body) //nolint:errcheck
 	}))
 
 	resp := e.do(http.MethodPost, "/upload", bytes.NewReader(randomBytes(4<<20)))
