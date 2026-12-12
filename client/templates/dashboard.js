@@ -184,8 +184,9 @@ async function refreshMessages() {
 }
 
 function matchesFilter(req, query) {
-    const text = req.Method + ' ' + req.URL + ' ' + req.StatusCode + (req.Stream ? ' websocket' : '') +
-        (req.ReplayOf ? ' replay' : '');
+    const text = req.Method + ' ' + req.URL + ' ' + req.StatusCode +
+        ' ' + Math.floor(req.StatusCode / 100) + 'xx' + (req.Stream ? ' websocket' : '') +
+        (req.ReplayOf ? ' replay' : '') + (req.Error ? ' error' : '');
     return text.toLowerCase().includes(query);
 }
 
