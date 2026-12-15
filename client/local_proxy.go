@@ -15,15 +15,13 @@ import (
 )
 
 type LocalProxy struct {
-	client    *http.Client
-	baseURL   url.URL
-	tunnelURL string
+	client  *http.Client
+	baseURL url.URL
 }
 
-func NewLocalProxy(baseURL url.URL, tunnelURL string, timeout time.Duration) *LocalProxy {
+func NewLocalProxy(baseURL url.URL, timeout time.Duration) *LocalProxy {
 	return &LocalProxy{
-		baseURL:   baseURL,
-		tunnelURL: tunnelURL,
+		baseURL: baseURL,
 		// No overall Timeout: a body streams for as long as it runs, and an
 		// event stream or an upgraded connection indefinitely. timeout bounds
 		// connecting and waiting for the response headers.

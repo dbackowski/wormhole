@@ -401,8 +401,9 @@ func TestAwaitResponse_ContextCancelled(t *testing.T) {
 	if s.awaitResponse(ctx, w, newConnection(nil, ""), make(chan *common.Message), bodySentNow(), never) != nil {
 		t.Error("awaitResponse() returned a response")
 	}
-	if w.Code != http.StatusGatewayTimeout {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusGatewayTimeout)
+	// The visitor left: nothing to answer, and no tunnel error on /admin.
+	if w.Body.Len() != 0 || s.tunnelErrors.Load() != 0 {
+		t.Errorf("wrote %q and counted %d tunnel errors, want neither", w.Body.String(), s.tunnelErrors.Load())
 	}
 }
 

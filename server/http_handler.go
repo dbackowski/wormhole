@@ -309,7 +309,8 @@ func (s *Server) awaitResponse(ctx context.Context, w http.ResponseWriter, conne
 					return nil
 				}
 			}
-			s.writeTimeoutResponse(w)
+			// Otherwise the visitor hung up: nobody reads a response, and it is
+			// not the tunnel's fault, so it is not counted as an error.
 			return nil
 		}
 	}

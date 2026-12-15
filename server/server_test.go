@@ -90,6 +90,16 @@ func TestNewServer_HostWithoutLoginNeedsNoLogin(t *testing.T) {
 	}
 }
 
+// Each of these would make every tunnel request a 400 and /admin a 404.
+func TestNewServer_HostMustBeBareHostname(t *testing.T) {
+	for _, host := range []string{"https://wormhole.tools", "wormhole.tools:443", "wormhole.tools/", "wormhole.tools.", ".wormhole.tools"} {
+		_, err := NewServer(&Config{Port: 9999, Host: host, NoLogin: true})
+		if err == nil || !strings.Contains(err.Error(), "bare hostname") {
+			t.Errorf("NewServer(Host: %q) error = %v, want a refusal", host, err)
+		}
+	}
+}
+
 func TestNewServer_ValidConfig(t *testing.T) {
 	s, err := NewServer(&Config{Port: 8080})
 	if err != nil {

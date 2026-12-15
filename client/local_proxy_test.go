@@ -24,13 +24,10 @@ func mustParseURL(t *testing.T, rawURL string) url.URL {
 }
 
 func TestNewLocalProxy(t *testing.T) {
-	lp := NewLocalProxy(mustParseURL(t, "http://localhost:3000"), "https://tunnel.example.com", 5*time.Second)
+	lp := NewLocalProxy(mustParseURL(t, "http://localhost:3000"), 5*time.Second)
 
 	if lp.baseURL.String() != "http://localhost:3000" {
 		t.Errorf("baseURL = %q, want %q", lp.baseURL.String(), "http://localhost:3000")
-	}
-	if lp.tunnelURL != "https://tunnel.example.com" {
-		t.Errorf("tunnelURL = %q, want %q", lp.tunnelURL, "https://tunnel.example.com")
 	}
 	// An overall timeout would cut off streamed bodies; only the wait for
 	// response headers is bounded.
@@ -221,7 +218,7 @@ func TestForward(t *testing.T) {
 			server := httptest.NewServer(tt.handler)
 			defer server.Close()
 
-			lp := NewLocalProxy(mustParseURL(t, server.URL), "https://tunnel.example.com", 5*time.Second)
+			lp := NewLocalProxy(mustParseURL(t, server.URL), 5*time.Second)
 			resp, body, err := forward(t, lp, tt.request)
 
 			if (err != nil) != tt.wantErr {
@@ -251,7 +248,7 @@ func TestForwardRedirectNotFollowed(t *testing.T) {
 	}))
 	defer redirectServer.Close()
 
-	lp := NewLocalProxy(mustParseURL(t, redirectServer.URL), "https://tunnel.example.com", 5*time.Second)
+	lp := NewLocalProxy(mustParseURL(t, redirectServer.URL), 5*time.Second)
 	resp, _, err := forward(t, lp, &common.Message{
 		Method:  "GET",
 		URL:     "/original",
@@ -276,7 +273,7 @@ func TestForwardBodyFraming(t *testing.T) {
 		fmt.Fprintf(w, "%d %v %s", r.ContentLength, r.TransferEncoding, body)
 	}))
 	defer server.Close()
-	lp := NewLocalProxy(mustParseURL(t, server.URL), "https://tunnel.example.com", 5*time.Second)
+	lp := NewLocalProxy(mustParseURL(t, server.URL), 5*time.Second)
 
 	for _, tc := range []struct {
 		name    string
@@ -312,7 +309,7 @@ func TestForwardStreamsPastTimeout(t *testing.T) {
 	}))
 	defer server.Close()
 
-	lp := NewLocalProxy(mustParseURL(t, server.URL), "https://tunnel.example.com", 100*time.Millisecond)
+	lp := NewLocalProxy(mustParseURL(t, server.URL), 100*time.Millisecond)
 	_, body, err := forward(t, lp, &common.Message{Method: "GET", URL: "/", Headers: map[string][]string{"Host": {"example.com"}}})
 	if err != nil {
 		t.Fatalf("Forward() error = %v", err)
@@ -330,14 +327,14 @@ func TestForwardResponseHeaderTimeout(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 
-	lp := NewLocalProxy(mustParseURL(t, server.URL), "https://tunnel.example.com", 100*time.Millisecond)
+	lp := NewLocalProxy(mustParseURL(t, server.URL), 100*time.Millisecond)
 	if _, _, err := forward(t, lp, &common.Message{Method: "GET", URL: "/", Headers: map[string][]string{"Host": {"example.com"}}}); err == nil {
 		t.Fatal("Forward() succeeded without response headers")
 	}
 }
 
 func TestForwardRequestToUnreachableServer(t *testing.T) {
-	lp := NewLocalProxy(mustParseURL(t, "http://127.0.0.1:1"), "https://tunnel.example.com", 1*time.Second)
+	lp := NewLocalProxy(mustParseURL(t, "http://127.0.0.1:1"), 1*time.Second)
 	_, _, err := forward(t, lp, &common.Message{
 		Method:  "GET",
 		URL:     "/path",
@@ -361,7 +358,7 @@ func TestForwardResponseHeaders(t *testing.T) {
 	}))
 	defer server.Close()
 
-	lp := NewLocalProxy(mustParseURL(t, server.URL), "https://tunnel.example.com", 5*time.Second)
+	lp := NewLocalProxy(mustParseURL(t, server.URL), 5*time.Second)
 	resp, _, err := forward(t, lp, &common.Message{
 		Method:  "GET",
 		URL:     "/",
@@ -389,7 +386,7 @@ func TestForwardStripsHopByHopResponseHeaders(t *testing.T) {
 	}))
 	defer server.Close()
 
-	lp := NewLocalProxy(mustParseURL(t, server.URL), "https://tunnel.example.com", 5*time.Second)
+	lp := NewLocalProxy(mustParseURL(t, server.URL), 5*time.Second)
 	resp, _, err := forward(t, lp, &common.Message{
 		Method:  "GET",
 		URL:     "/",
@@ -416,7 +413,7 @@ func TestForwardURLPath(t *testing.T) {
 	}))
 	defer server.Close()
 
-	lp := NewLocalProxy(mustParseURL(t, server.URL), "https://tunnel.example.com", 5*time.Second)
+	lp := NewLocalProxy(mustParseURL(t, server.URL), 5*time.Second)
 	_, _, err := forward(t, lp, &common.Message{
 		Method:  "GET",
 		URL:     "/api/v1/users",

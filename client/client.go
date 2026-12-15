@@ -142,7 +142,7 @@ func NewClient(cfg *Config) (*Client, error) {
 		tunnelURL: tunnelURL,
 		localURL:  localURL.String(),
 		Conn:      conn,
-		proxy:     NewLocalProxy(localURL, tunnelURL, common.RequestTimeout),
+		proxy:     NewLocalProxy(localURL, common.RequestTimeout),
 		history:   NewRequestHistory(common.ClientRequestHistorySize),
 		display:   TerminalDisplay{},
 		WebUIPort: cfg.WebUIPort,

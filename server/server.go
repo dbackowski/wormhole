@@ -37,6 +37,11 @@ func NewServer(cfg *Config) (*Server, error) {
 	if err := common.ValidatePort(cfg.Port); err != nil {
 		return nil, fmt.Errorf("invalid configuration: %w", err)
 	}
+	// Routing compares a bare hostname with the Host header, so a URL or a port
+	// here would quietly reject every tunnel and hide /admin.
+	if strings.ContainsAny(cfg.Host, "/:@ ") || strings.HasPrefix(cfg.Host, ".") || strings.HasSuffix(cfg.Host, ".") {
+		return nil, fmt.Errorf("invalid configuration: -host %q must be a bare hostname such as yourdomain.com, with no scheme, port or path", cfg.Host)
+	}
 
 	logLvl := slog.LevelInfo
 	if cfg.Debug {
