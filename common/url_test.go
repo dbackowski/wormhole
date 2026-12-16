@@ -54,27 +54,3 @@ func TestJoinURLPath(t *testing.T) {
 		})
 	}
 }
-
-func TestBuildSubdomainURL(t *testing.T) {
-	tests := []struct {
-		name      string
-		scheme    string
-		subdomain string
-		host      string
-		want      string
-	}{
-		{"simple subdomain", "https", "api", "example.com", "https://api.example.com"},
-		{"http scheme", "http", "test", "localhost", "http://test.localhost"},
-		{"ws scheme", "ws", "myapp", "localhost:8080", "ws://myapp.localhost:8080"},
-		{"nested subdomain", "https", "staging.api", "example.com", "https://staging.api.example.com"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := BuildSubdomainURL(tt.scheme, tt.subdomain, tt.host)
-			if got != tt.want {
-				t.Errorf("BuildSubdomainURL() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}

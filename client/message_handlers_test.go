@@ -430,7 +430,7 @@ func TestRequestsCompleteWhileTerminalIsFrozen(t *testing.T) {
 	display := frozenDisplay{entered: make(chan struct{}, 1), release: make(chan struct{})}
 	defer close(display.release)
 	client.display = display
-	client.requestSem = make(chan struct{}, MaxConcurrentRequests)
+	client.requestSem = make(chan struct{}, common.MaxConcurrentRequests)
 
 	go client.RunDisplay()
 	client.requestRedraw()
@@ -440,7 +440,7 @@ func TestRequestsCompleteWhileTerminalIsFrozen(t *testing.T) {
 		t.Fatal("display loop never started a frame")
 	}
 
-	for i := range 3 * MaxConcurrentRequests {
+	for i := range 3 * common.MaxConcurrentRequests {
 		msg := &common.Message{
 			Type:    common.MessageTypeHTTPRequest,
 			UUID:    fmt.Sprintf("frozen-%d", i),
@@ -460,12 +460,12 @@ func TestRequestsCompleteWhileTerminalIsFrozen(t *testing.T) {
 
 	// The response goes out before history.Add, so wait for every handler to
 	// release its semaphore slot before counting.
-	for range MaxConcurrentRequests {
+	for range common.MaxConcurrentRequests {
 		client.requestSem <- struct{}{}
 	}
 
-	if got := client.history.Total(); got != 3*MaxConcurrentRequests {
-		t.Errorf("history total = %d, want %d", got, 3*MaxConcurrentRequests)
+	if got := client.history.Total(); got != 3*common.MaxConcurrentRequests {
+		t.Errorf("history total = %d, want %d", got, 3*common.MaxConcurrentRequests)
 	}
 }
 

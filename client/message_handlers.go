@@ -244,16 +244,9 @@ func (b *bodyCapture) get() ([]byte, int) {
 }
 
 func (c *Client) setupMessageHandlers() {
-	if c.requestSem == nil {
-		c.requestSem = make(chan struct{}, MaxConcurrentRequests)
-	}
-	if c.streams == nil {
-		c.streams = common.NewStreams(common.MaxStreamsPerTunnel)
-	}
-	if c.bodies == nil {
-		c.bodies = common.NewStreams(MaxConcurrentRequests)
-	}
-
+	c.requestSem = make(chan struct{}, common.MaxConcurrentRequests)
+	c.streams = common.NewStreams(common.MaxStreamsPerTunnel)
+	c.bodies = common.NewStreams(common.MaxConcurrentRequests)
 	c.handlers = common.StreamHandlers(c.bodies, c.streams)
 	maps.Copy(c.handlers, common.Handlers{
 		common.MessageTypeHTTPRequest:    c.dispatchHTTPRequest,

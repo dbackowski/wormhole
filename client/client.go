@@ -18,8 +18,6 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const MaxConcurrentRequests = common.MaxConcurrentRequests
-
 var (
 	ErrDomainTaken  = errors.New("domain is already taken")
 	ErrUnauthorized = errors.New("authentication failed: invalid or missing auth token")
@@ -104,7 +102,6 @@ type rateSample struct {
 const (
 	reconnectInitialDelay = 500 * time.Millisecond
 	reconnectMaxDelay     = 30 * time.Second
-	reconnectMaxElapsed   = common.ReconnectMaxElapsed
 )
 
 func NewClient(cfg *Config) (*Client, error) {
@@ -120,7 +117,7 @@ func NewClient(cfg *Config) (*Client, error) {
 
 	// http becomes ws, https becomes wss.
 	wsScheme := strings.Replace(server.Scheme, "http", "ws", 1)
-	wsURL := common.BuildSubdomainURL(wsScheme, cfg.Domain, server.Host)
+	wsURL := wsScheme + "://" + cfg.Domain + "." + server.Host
 
 	dialHeaders := http.Header{}
 	dialHeaders.Set(common.ClientHeader, "1")
@@ -135,11 +132,9 @@ func NewClient(cfg *Config) (*Client, error) {
 		return nil, err
 	}
 
-	tunnelURL := common.BuildSubdomainURL(server.Scheme, cfg.Domain, server.Host)
-
 	client := &Client{
 		domain:    cfg.Domain,
-		tunnelURL: tunnelURL,
+		tunnelURL: server.Scheme + "://" + cfg.Domain + "." + server.Host,
 		localURL:  localURL.String(),
 		Conn:      conn,
 		proxy:     NewLocalProxy(localURL, common.RequestTimeout),
@@ -212,7 +207,7 @@ func (c *Client) Reconnect() error {
 // it; a taken domain is
 // retried, as the server holds a dropped connection until its heartbeat expires.
 func (c *Client) ReconnectWithBackoff(cancel <-chan struct{}) error {
-	deadline := time.Now().Add(reconnectMaxElapsed)
+	deadline := time.Now().Add(common.ReconnectMaxElapsed)
 	delay := reconnectInitialDelay
 	var lastErr error
 

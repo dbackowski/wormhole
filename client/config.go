@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/dbackowski/wormhole/common"
@@ -41,8 +40,7 @@ func parseURL(rawURL string) (url.URL, error) {
 		return url.URL{}, fmt.Errorf("invalid url: %w", err)
 	}
 
-	supportedSchemes := []string{"http", "https"}
-	if !slices.Contains(supportedSchemes, parsed.Scheme) {
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return url.URL{}, fmt.Errorf("unsupported url scheme: %s", parsed.Scheme)
 	}
 

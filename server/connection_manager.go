@@ -119,12 +119,6 @@ func (cm *ConnectionManager) CloseAll() {
 	clear(cm.departed)
 }
 
-func (cm *ConnectionManager) Count() int {
-	cm.mu.RLock()
-	defer cm.mu.RUnlock()
-	return len(cm.connections)
-}
-
 // TunnelInfo is a copy of one tunnel's state for the admin page.
 type TunnelInfo struct {
 	Domain        string

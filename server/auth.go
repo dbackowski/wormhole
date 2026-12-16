@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dbackowski/wormhole/common"
 )
 
 // Google login, for two audiences: the CLI, which gets a long-lived token
@@ -46,16 +48,15 @@ var pagesHTML string
 var pages = template.Must(template.New("").Funcs(templateFuncs).Parse(pagesHTML))
 
 type googleOAuth struct {
-	clientID, clientSecret         string
-	authURL, tokenURL, userinfoURL string
-	http                           *http.Client
+	clientID, clientSecret string
+	tokenURL, userinfoURL  string
+	http                   *http.Client
 }
 
 func newGoogleOAuth(clientID, clientSecret string) *googleOAuth {
 	return &googleOAuth{
 		clientID:     clientID,
 		clientSecret: clientSecret,
-		authURL:      "https://accounts.google.com/o/oauth2/v2/auth",
 		tokenURL:     "https://oauth2.googleapis.com/token",
 		userinfoURL:  "https://openidconnect.googleapis.com/v1/userinfo",
 		http:         &http.Client{Timeout: 10 * time.Second},
@@ -63,7 +64,7 @@ func newGoogleOAuth(clientID, clientSecret string) *googleOAuth {
 }
 
 func (g *googleOAuth) authCodeURL(state, redirectURI string) string {
-	return g.authURL + "?" + url.Values{
+	return "https://accounts.google.com/o/oauth2/v2/auth?" + url.Values{
 		"client_id":     {g.clientID},
 		"redirect_uri":  {redirectURI},
 		"response_type": {"code"},
@@ -173,20 +174,10 @@ func (t *ttlMap[V]) put(v V) (string, error) {
 	return key, nil
 }
 
-func (t *ttlMap[V]) get(key string) (V, bool) {
+// get returns the entry for key; remove is for single-use entries.
+func (t *ttlMap[V]) get(key string, remove bool) (V, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.lookup(key, false)
-}
-
-// take is get for single-use entries.
-func (t *ttlMap[V]) take(key string) (V, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.lookup(key, true)
-}
-
-func (t *ttlMap[V]) lookup(key string, remove bool) (V, bool) {
 	e, ok := t.m[key]
 	expired := ok && time.Now().After(e.expires)
 	if ok && (remove || expired) {
@@ -314,7 +305,7 @@ func (s *Server) handleCLILogin(w http.ResponseWriter, r *http.Request) {
 	port, err := strconv.Atoi(q.Get("port"))
 	state, challenge := q.Get("state"), q.Get("challenge")
 
-	if err != nil || port < 1 || port > 65535 || state == "" || len(state) > 128 || len(challenge) != 43 {
+	if err != nil || common.ValidatePort(port) != nil || state == "" || len(state) > 128 || len(challenge) != 43 {
 		renderMessage(w, http.StatusBadRequest, "Invalid login request. Run the wormhole client again.")
 		return
 	}
@@ -428,7 +419,7 @@ func (s *Server) handleCLIToken(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 
-	c, ok := s.auth.codes.take(r.PostFormValue("code"))
+	c, ok := s.auth.codes.get(r.PostFormValue("code"), true)
 	sum := sha256.Sum256([]byte(r.PostFormValue("verifier")))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	if !ok || subtle.ConstantTimeCompare([]byte(challenge), []byte(c.challenge)) != 1 {
@@ -498,7 +489,7 @@ func (s *Server) sessionAdmin(r *http.Request) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	email, ok := s.auth.sessions.get(c.Value)
+	email, ok := s.auth.sessions.get(c.Value, false)
 	if !ok {
 		return "", false
 	}

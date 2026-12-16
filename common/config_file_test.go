@@ -120,8 +120,8 @@ func TestDefaultConfigPath(t *testing.T) {
 		t.Skip("could not determine home directory")
 	}
 
-	if filepath.Base(path) != DefaultConfigFile {
-		t.Errorf("config file name = %q, want %q", filepath.Base(path), DefaultConfigFile)
+	if filepath.Base(path) != "config" {
+		t.Errorf("config file name = %q, want %q", filepath.Base(path), "config")
 	}
 }
 

@@ -296,20 +296,6 @@ func TestPrepareRequestHeaders_BodyFraming(t *testing.T) {
 	}
 }
 
-func TestWriteResponse(t *testing.T) {
-	s := newTestServer(t)
-	w := httptest.NewRecorder()
-
-	s.writeResponse(w, http.StatusCreated, []byte("created"))
-
-	if w.Code != http.StatusCreated {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusCreated)
-	}
-	if body := w.Body.String(); body != "created" {
-		t.Errorf("body = %q, want %q", body, "created")
-	}
-}
-
 func TestWriteTimeoutResponse(t *testing.T) {
 	s := newTestServer(t)
 	w := httptest.NewRecorder()
@@ -319,8 +305,8 @@ func TestWriteTimeoutResponse(t *testing.T) {
 	if w.Code != http.StatusGatewayTimeout {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusGatewayTimeout)
 	}
-	if body := w.Body.String(); body != "Gateway timeout" {
-		t.Errorf("body = %q, want %q", body, "Gateway timeout")
+	if body := w.Body.String(); body != "Gateway timeout\n" {
+		t.Errorf("body = %q, want %q", body, "Gateway timeout\n")
 	}
 }
 
@@ -566,7 +552,7 @@ func TestWriteStreamedResponse_InvalidStatus(t *testing.T) {
 			if got := w.Header().Get("Content-Length"); got != "" {
 				t.Errorf("stale upstream header kept: Content-Length = %q", got)
 			}
-			if body := w.Body.String(); body != "upstream returned invalid status" {
+			if body := w.Body.String(); body != "upstream returned invalid status\n" {
 				t.Errorf("body = %q", body)
 			}
 		})

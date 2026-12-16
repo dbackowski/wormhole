@@ -125,7 +125,7 @@ func (s *Server) isBareHost(host string) bool {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	s.writeResponse(w, http.StatusOK, []byte("OK"))
+	w.Write([]byte("OK")) //nolint:errcheck // nothing to do if the prober left
 }
 
 func (s *Server) setupAuth(cfg *Config) error {

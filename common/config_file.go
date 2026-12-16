@@ -8,17 +8,12 @@ import (
 	"strings"
 )
 
-const (
-	DefaultConfigDir  = ".wormhole"
-	DefaultConfigFile = "config"
-)
-
 func DefaultConfigPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, DefaultConfigDir, DefaultConfigFile)
+	return filepath.Join(home, ".wormhole", "config")
 }
 
 // bareTokenKey held the token of every server in clients that kept only one.

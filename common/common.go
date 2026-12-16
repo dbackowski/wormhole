@@ -11,8 +11,6 @@ import (
 )
 
 const (
-	MinValidPort           = 1
-	MaxValidPort           = 65535
 	DefaultServerPort      = 8080
 	DefaultWebUIPort       = 4040
 	DefaultClientServerURL = "https://wormhole.tools"
@@ -154,8 +152,8 @@ const ReconnectMaxElapsed = 5 * time.Minute
 var DomainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 func ValidatePort(port int) error {
-	if port < MinValidPort || port > MaxValidPort {
-		return fmt.Errorf("invalid port: %d (must be %d-%d)", port, MinValidPort, MaxValidPort)
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid port: %d (must be 1-65535)", port)
 	}
 	return nil
 }

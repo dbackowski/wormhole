@@ -608,7 +608,7 @@ func TestStopDisplay(t *testing.T) {
 }
 
 // A rejected token cannot start working on retry, so the client must give up
-// after the first attempt instead of retrying for reconnectMaxElapsed.
+// after the first attempt instead of retrying for common.ReconnectMaxElapsed.
 func TestReconnectWithBackoff_GivesUpOnAuthFailure(t *testing.T) {
 	for _, tc := range []struct {
 		status int

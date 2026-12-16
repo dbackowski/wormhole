@@ -205,25 +205,13 @@ func (s *Server) logRequest(domain string, msg *common.Message) {
 	s.Logger.Debug("HTTP request details", "uuid", msg.UUID, "headers", slices.Sorted(maps.Keys(msg.Headers)))
 }
 
-func (s *Server) writeResponse(w http.ResponseWriter, status int, body []byte) {
-	if status < minValidHTTPStatus || status > maxValidHTTPStatus {
-		s.Logger.Error("client returned invalid HTTP status", "status", status)
-		clear(w.Header())
-		status, body = http.StatusBadGateway, []byte("upstream returned invalid status")
-	}
-
-	w.WriteHeader(status)
-	if _, err := w.Write(body); err != nil {
-		s.Logger.Debug("failed to write response body", "error", err)
-	}
-}
-
 // writeStreamedResponse writes the client's response headers, then the body
 // as it arrives on body, and reports whether the body was complete. A body cut
 // short aborts the response, so the browser cannot take it for a whole one.
 func (s *Server) writeStreamedResponse(w http.ResponseWriter, rc *http.ResponseController, responseMsg *common.Message, body io.Reader) bool {
 	if responseMsg.Status < minValidHTTPStatus || responseMsg.Status > maxValidHTTPStatus {
-		s.writeResponse(w, responseMsg.Status, nil)
+		s.Logger.Error("client returned invalid HTTP status", "status", responseMsg.Status)
+		http.Error(w, "upstream returned invalid status", http.StatusBadGateway)
 		return false
 	}
 
@@ -255,12 +243,12 @@ func (s *Server) writeStreamedResponse(w http.ResponseWriter, rc *http.ResponseC
 
 func (s *Server) writeTimeoutResponse(w http.ResponseWriter) {
 	s.tunnelErrors.Add(1)
-	s.writeResponse(w, http.StatusGatewayTimeout, []byte("Gateway timeout"))
+	http.Error(w, "Gateway timeout", http.StatusGatewayTimeout)
 }
 
 func (s *Server) writeDisconnectedResponse(w http.ResponseWriter) {
 	s.tunnelErrors.Add(1)
-	s.writeResponse(w, http.StatusBadGateway, []byte("tunnel client disconnected"))
+	http.Error(w, "tunnel client disconnected", http.StatusBadGateway)
 }
 
 // awaitResponse returns the client's response headers, or nil once it has

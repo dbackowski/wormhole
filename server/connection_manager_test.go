@@ -279,3 +279,10 @@ func TestAddConnection_FreshStats(t *testing.T) {
 		})
 	}
 }
+
+// Count is for tests only: the server never needs the number.
+func (cm *ConnectionManager) Count() int {
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+	return len(cm.connections)
+}
