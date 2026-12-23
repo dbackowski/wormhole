@@ -338,6 +338,33 @@ func TestRunMessageLoop_ExitsWhenPeerStopsResponding(t *testing.T) {
 	}
 }
 
+// On a slow link the pong waits behind body data, which must count as a sign
+// of life too: otherwise a busy tunnel is dropped in the middle of a download.
+func TestRunMessageLoop_StaysOpenWhileMessagesArriveWithoutPongs(t *testing.T) {
+	pair := newWSTestPair(t)
+	defer pair.cleanup()
+
+	hb := Heartbeat{PongWait: 300 * time.Millisecond, PingPeriod: 100 * time.Millisecond, WriteWait: time.Second}
+	handlers := Handlers{MessageTypeStreamData: func(*Message) error { return nil }}
+
+	readErr := make(chan error, 1)
+	go RunMessageLoop(pair.client, handlers, hb,
+		func(err error) { readErr <- err },
+		func(*Message, error) {})
+
+	// The server side never reads, so it never pongs, but it keeps sending.
+	for start := time.Now(); time.Since(start) < 3*hb.PongWait; {
+		if err := WriteJSON(pair.server, &Message{Type: MessageTypeStreamData}); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+		select {
+		case err := <-readErr:
+			t.Fatalf("loop ended after %v while messages were arriving: %v", time.Since(start), err)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
 func TestRunMessageLoop_OnReadErrReceivesUnderlyingError(t *testing.T) {
 	pair := newWSTestPair(t)
 	defer pair.cleanup()

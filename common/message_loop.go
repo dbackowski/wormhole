@@ -44,6 +44,9 @@ func RunMessageLoop(conn *websocket.Conn, handlers Handlers, hb Heartbeat, onRea
 			onReadErr(err)
 			return
 		}
+		// Any message proves the peer is alive. On a slow link a pong can be
+		// stuck behind body data for longer than the deadline leaves it.
+		conn.SetReadDeadline(time.Now().Add(hb.PongWait)) //nolint:errcheck // a dead conn fails the next read
 
 		if err := handlers.Dispatch(&message); err != nil {
 			onDispatchErr(&message, err)
