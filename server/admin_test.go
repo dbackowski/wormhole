@@ -51,6 +51,24 @@ func connectTunnel(t *testing.T, s *Server) *websocket.Conn {
 	if err := conn.ReadJSON(&msg); err != nil || msg.Type != common.MessageTypeDomainRegistered {
 		t.Fatalf("registration: %v %+v", err, msg)
 	}
+
+	// The server checks the token once more after confirming, so a test that
+	// ages or revokes it right away could have its tunnel refused. Messages are
+	// only read after that check: wait until one has been.
+	connection, err := s.connManager.GetConnection("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, stop := connection.requests.Register("ready")
+	defer stop()
+	if err := conn.WriteJSON(&common.Message{Type: common.MessageTypeHTTPResponse, UUID: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-read:
+	case <-time.After(5 * time.Second):
+		t.Fatal("server never started reading from the tunnel")
+	}
 	return conn
 }
 
