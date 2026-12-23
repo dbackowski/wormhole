@@ -405,6 +405,52 @@ func TestForwardStripsHopByHopResponseHeaders(t *testing.T) {
 	}
 }
 
+// The app sees the visitor's headers only: Go's client would otherwise add its
+// own User-Agent and Accept-Encoding, and unzip the response it asked for.
+func TestForwardAddsNoHeadersOfItsOwn(t *testing.T) {
+	zipped := []byte("\x1f\x8bnot really gzip")
+	var got http.Header
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Write(zipped)
+	}))
+	defer app.Close()
+	lp := NewLocalProxy(mustParseURL(t, app.URL), time.Second)
+
+	msg := &common.Message{Method: "GET", URL: "/", Headers: map[string][]string{"Host": {"myapp.example.com"}}}
+	resp, body, err := forward(t, lp, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"User-Agent", "Accept-Encoding"} {
+		if v, ok := got[name]; ok {
+			t.Errorf("app got %s: %q, which the visitor did not send", name, v)
+		}
+	}
+	if !bytes.Equal(body, zipped) || resp.Header.Get("Content-Encoding") != "gzip" {
+		t.Errorf("response = %q, Content-Encoding %q, want it as the app sent it", body, resp.Header.Get("Content-Encoding"))
+	}
+
+	upgradeResp, err := lp.Upgrade(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgradeResp.Body.Close()
+	if v, ok := got["User-Agent"]; ok {
+		t.Errorf("app got User-Agent %q with a WebSocket handshake", v)
+	}
+
+	msg.Headers["User-Agent"] = []string{"curl/8"}
+	msg.Headers["Accept-Encoding"] = []string{"br"}
+	if _, _, err := forward(t, lp, msg); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("User-Agent") != "curl/8" || got.Get("Accept-Encoding") != "br" {
+		t.Errorf("app got %v, want the visitor's own headers", got)
+	}
+}
+
 func TestForwardURLPath(t *testing.T) {
 	var gotPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

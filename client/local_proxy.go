@@ -28,6 +28,7 @@ func NewLocalProxy(baseURL url.URL, timeout time.Duration) *LocalProxy {
 		client: &http.Client{
 			Transport: &http.Transport{
 				DisableKeepAlives:     true,
+				DisableCompression:    true, // or Go asks for gzip itself and unzips the response
 				DialContext:           (&net.Dialer{Timeout: timeout}).DialContext,
 				TLSHandshakeTimeout:   timeout,
 				ResponseHeaderTimeout: timeout,
@@ -57,6 +58,9 @@ func (lp *LocalProxy) newRequest(ctx context.Context, req *common.Message, body 
 
 	httpReq.Host = hostHeader[0]
 	common.CopyHTTPHeaders(req.Headers, httpReq.Header)
+	if _, ok := httpReq.Header["User-Agent"]; !ok {
+		httpReq.Header.Set("User-Agent", "") // keeps Go from sending its own
+	}
 
 	headers := http.Header(req.Headers)
 	length, _ := strconv.ParseInt(headers.Get("Content-Length"), 10, 64)
