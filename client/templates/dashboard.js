@@ -51,6 +51,18 @@ function formatHeaders(headers) {
     ).join('');
 }
 
+// Indents text if it is JSON, else returns it as is. Numbers keep their digits
+// as sent: as JS numbers, IDs past 2^53 would be rounded and 1.0 become 1. A
+// browser without JSON.rawJSON shows JSON holding numbers unindented.
+function prettyJSON(text) {
+    try {
+        return JSON.stringify(JSON.parse(text, (key, value, context) =>
+            typeof value === 'number' ? JSON.rawJSON(context.source) : value), null, 2);
+    } catch {
+        return text;
+    }
+}
+
 function formatBody(body, size) {
     if (!body || body.length === 0) {
         return '<span class="no-content">No body</span>';
@@ -58,13 +70,7 @@ function formatBody(body, size) {
     // atob gives one character per byte; the byte count is what size compares with.
     const raw = atob(body);
     const decoded = decodeUTF8(raw);
-    let text;
-    try {
-        text = JSON.stringify(JSON.parse(decoded), null, 2);
-    } catch {
-        text = decoded;
-    }
-    let html = escapeHtml(text);
+    let html = escapeHtml(prettyJSON(decoded));
     if (size > raw.length) {
         html += '\n\n<span class="no-content">Truncated: showing first ' +
             raw.length.toLocaleString() + ' of ' + size.toLocaleString() + ' bytes</span>';
@@ -125,10 +131,7 @@ function formatPayload(msg) {
     } else if (msg.Type === 'binary') {
         text = Array.from(raw, c => c.charCodeAt(0).toString(16).padStart(2, '0')).join(' ');
     } else {
-        text = decodeUTF8(raw);
-        try {
-            text = JSON.stringify(JSON.parse(text), null, 2);
-        } catch {}
+        text = prettyJSON(decodeUTF8(raw));
     }
     if (!text) return '';
     let html = escapeHtml(text);
