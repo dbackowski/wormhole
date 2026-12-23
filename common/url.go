@@ -6,7 +6,8 @@ import (
 )
 
 func JoinURLPath(baseURL url.URL, urlPath string) (string, error) {
-	p, err := url.Parse(urlPath)
+	// Not url.Parse, which takes the foo of //foo/bar for a host.
+	p, err := url.ParseRequestURI(urlPath)
 	if err != nil {
 		return "", err
 	}
