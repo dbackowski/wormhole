@@ -342,3 +342,93 @@ func TestStore_LastAdmin(t *testing.T) {
 		t.Errorf("removing a user: %v", err)
 	}
 }
+
+// Both logins start while the setup link is valid. Only the first to come back
+// from Google may claim it, or anyone holding the link could add themselves.
+func TestSetup_SecondLoginInProgressIsRefused(t *testing.T) {
+	s := newTestServerWithAuth(t, "unused")
+	fakeGoogle(t, s)
+
+	start := "/admin/setup?code=" + s.auth.setupCode
+	finish := func(started *httptest.ResponseRecorder, email string) *httptest.ResponseRecorder {
+		loc, _ := url.Parse(started.Header().Get("Location"))
+		q := url.Values{"state": {loc.Query().Get("state")}, "code": {email}}
+		return serve(s, http.MethodGet, "/auth/callback?"+q.Encode(), nil, cookie(t, started, stateCookie))
+	}
+	first := serve(s, http.MethodGet, start, nil)
+	second := serve(s, http.MethodGet, start, nil)
+
+	cookie(t, finish(first, "boss@example.com"), sessionCookie)
+
+	w := finish(second, "late@example.com")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("second setup: status %d, want 404", w.Code)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookie {
+			t.Error("second setup was given a session")
+		}
+	}
+	if _, ok, err := s.auth.store.User("late@example.com"); ok || err != nil {
+		t.Errorf("second setup: user added = %v, err = %v, want not added", ok, err)
+	}
+}
+
+func TestAdminLoginAndLogout(t *testing.T) {
+	s := newTestServerWithAuth(t, "unused")
+	fakeGoogle(t, s)
+	other := adminSession(t, s) // boss@example.com in another browser
+
+	session := cookie(t, googleLogin(t, s, "/admin/login", "boss@example.com"), sessionCookie)
+	loggedIn := func(c *http.Cookie) bool {
+		return strings.Contains(serve(s, http.MethodGet, "/admin", nil, c).Body.String(), "boss@example.com")
+	}
+	if !loggedIn(session) {
+		t.Fatal("/admin is not shown after an admin login")
+	}
+
+	w := serve(s, http.MethodPost, "/admin/logout", url.Values{}, session)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("logout: status %d, want 303", w.Code)
+	}
+	if c := cookie(t, w, sessionCookie); c.MaxAge >= 0 {
+		t.Errorf("logout: session cookie MaxAge = %d, want it deleted", c.MaxAge)
+	}
+	// Deleting the cookie is up to the browser; a copy of it must be dead too.
+	if loggedIn(session) {
+		t.Error("the old session cookie still works after logout")
+	}
+	if !loggedIn(other) {
+		t.Error("logout ended the session in another browser")
+	}
+}
+
+func TestTTLMap_FullMapDropsOnlyExpired(t *testing.T) {
+	m := newTTLMap[int](time.Hour)
+	var keys []string
+	for i := range maxPending {
+		key, err := m.put(i)
+		if err != nil {
+			t.Fatalf("put %d: %v", i, err)
+		}
+		keys = append(keys, key)
+	}
+	if _, err := m.put(0); err != errTooManyPending {
+		t.Fatalf("put into a full map: err = %v, want errTooManyPending", err)
+	}
+
+	e := m.m[keys[0]]
+	e.expires = time.Now().Add(-time.Second)
+	m.m[keys[0]] = e
+
+	key, err := m.put(42)
+	if err != nil {
+		t.Fatalf("put once an entry has expired: %v", err)
+	}
+	if v, ok := m.get(key, false); !ok || v != 42 {
+		t.Errorf("new entry = %d, %v, want 42", v, ok)
+	}
+	if v, ok := m.get(keys[1], false); !ok || v != 1 {
+		t.Errorf("unexpired entry = %d, %v, want it kept", v, ok)
+	}
+}

@@ -127,3 +127,26 @@ func TestFrameParser_StopsOnCompressedFrame(t *testing.T) {
 		t.Errorf("messages = %+v, failed = %v; want none and failed", got, p.failed)
 	}
 }
+
+// The bytes come from whoever is on the other end of the tunnel. After a frame
+// that breaks the protocol nothing lines up, so parsing stops for good.
+func TestFrameParser_StopsOnInvalidFrame(t *testing.T) {
+	for name, bad := range map[string][]byte{
+		"length over MaxInt64":       {0x80 | opBinary, 127, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		"fragmented ping":            wsFrame(false, opPing, nil, []byte("p")),
+		"oversized ping":             wsFrame(true, opPing, nil, make([]byte, maxControlPayload+1)),
+		"continuation of nothing":    wsFrame(true, opContinuation, nil, []byte("lo")),
+		"text inside a text message": append(wsFrame(false, opText, nil, []byte("hel")), wsFrame(true, opText, nil, []byte("lo"))...),
+		"unknown opcode":             wsFrame(true, 0x3, nil, []byte("x")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &frameParser{}
+			got := p.feed(bad)
+			got = append(got, p.feed(wsFrame(true, opText, nil, []byte("later")))...)
+
+			if len(got) != 0 || !p.failed {
+				t.Errorf("messages = %+v, failed = %v; want none and failed", got, p.failed)
+			}
+		})
+	}
+}

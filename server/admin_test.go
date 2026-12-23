@@ -453,3 +453,25 @@ func TestShutdown_RecordsTokenUse(t *testing.T) {
 		t.Error("token of a tunnel open at shutdown expired")
 	}
 }
+
+func TestAdminPromoteAndReleaseDomain(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret") // dev@example.com
+	session := adminSession(t, s)
+	post := func(path string, form url.Values) {
+		t.Helper()
+		w := serve(s, http.MethodPost, path, form, session)
+		if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || loc != "/admin" {
+			t.Fatalf("POST %s %v = %d, redirected to %q, want /admin", path, form, w.Code, loc)
+		}
+	}
+
+	post("/admin/users", url.Values{"action": {"promote"}, "email": {"dev@example.com"}})
+	if u, ok, err := s.auth.store.User("dev@example.com"); err != nil || !ok || !u.IsAdmin {
+		t.Errorf("promoted user = %+v, %v, %v, want an admin", u, ok, err)
+	}
+
+	// Released, the domain is free for someone else to reserve.
+	post("/admin/domains", url.Values{"action": {"reserve"}, "domain": {"app"}, "email": {"boss@example.com"}})
+	post("/admin/domains", url.Values{"action": {"release"}, "domain": {" App "}})
+	post("/admin/domains", url.Values{"action": {"reserve"}, "domain": {"app"}, "email": {"dev@example.com"}})
+}
