@@ -127,13 +127,13 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=mysubdomain -loc
 ```
 
 **Required flags:**
-- `-local`: URL of your local development server
+- `-local`: URL of your local development server. For an `https` URL, this machine must trust the certificate: with a self-signed one, every request answers `502`. Use your app's `http` port if it has one, or a certificate from [mkcert](https://github.com/FiloSottile/mkcert)
 
 **Optional flags:**
 - `-domain`: Your unique subdomain name: lowercase letters, digits and hyphens, up to 63 characters, no dots. When omitted, the client picks a random 8-character one (e.g. `k3x9q2ma`), shown in the terminal and the Web UI; it stays the same across reconnects but changes on every run
 - `-server`: Server URL (default: `https://wormhole.tools`, which is private, see [Installation](#installation)). Use a hostname, not an IP address: the client connects to `<domain>.<server host>`, so `-server=http://192.168.1.5:8080` would dial `myapp.192.168.1.5`, which never resolves
 - `-auth-token`: Client token to connect with, instead of logging in through the browser (for scripts and CI). A rejected token makes the client exit rather than start a login. A token unused for 30 days expires, so a job that runs less often needs a fresh one each time. Other users on the machine can read the command line, so prefer `WORMHOLE_AUTH_TOKEN`
-- `-webui-port`: Port for the Web UI dashboard (default: 4040)
+- `-webui-port`: Port for the Web UI dashboard (default: 4040). Each client running on the same machine needs its own; if the port is taken, the client exits
 - `-version`: Print version and exit
 
 **Environment variables:**
@@ -373,6 +373,8 @@ For automatic deploys on push to main, set `FLY_API_TOKEN` as a GitHub secret.
 - **WebSockets end when the tunnel drops** - If the client loses its connection to the server, its open sockets are closed; your app's own reconnect logic takes over from there
 - **No built-in TLS** - Requires a reverse proxy for HTTPS
 - **30 second response header timeout** - Your local server has 30 seconds from receiving the whole request body to send its response headers, or the client returns `502 Bad Gateway`; the server independently stops waiting after 35 seconds and returns `504 Gateway Timeout`. The body itself has no time limit, so a long download or an event stream runs as long as it needs. An upload that stalls for 30 seconds is cut off with `400 Bad Request`
+- **Stalled downloads are cut off after 60 seconds** - A visitor who stops reading for that long, say with a large video paused, gets an incomplete response. Slow but steady downloads are fine, and so are event streams with nothing to send
+- **No HTTP trailers, so no gRPC** - Trailers your app sends after a response body are dropped, and gRPC reports its status in them
 - **64 concurrent requests per tunnel** - Beyond that the tunnel returns `503 Service Unavailable` until a slot frees up. A request holds its slot until its response body has been sent, so each open Server-Sent Events connection takes one. Requests reach your local app as soon as their headers arrive, so a burst opens as many connections to it at once; a server with a tiny connection queue (Python's `http.server` queues 5) may refuse some
 - **Request history keeps the last 500 requests** - Older ones drop out of the terminal view and the Web UI. Each stored body is cut to its first 64 KB; the Web UI says when one was truncated. Your app always receives the full body
 - **Redirects are passed through unchanged** - The client neither follows redirects from your local server nor rewrites their `Location`. Your app receives the tunnel's `Host`, so redirects built from it stay on the tunnel, but one hard-coded to `http://localhost:3000` takes the browser off it. Behind https, an app that ignores `X-Forwarded-Proto` builds `http://` URLs. Use relative redirects, or build absolute URLs from `Host` and `X-Forwarded-Proto`
