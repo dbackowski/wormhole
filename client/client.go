@@ -39,6 +39,7 @@ type RequestLog struct {
 	ResponseBody    []byte        // at most MaxStoredBodySize bytes, see ResponseBodySize
 	Error           string        // reason the local forward failed, empty on success
 	Duration        time.Duration // time the local app took to respond; for a WebSocket, its handshake
+	Total           time.Duration // until the response body was relayed too; zero until then and for a WebSocket
 
 	Done bool `json:"-"` // bodies relayed; a WebSocket stays not Done
 

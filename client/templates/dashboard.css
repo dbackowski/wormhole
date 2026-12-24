@@ -137,8 +137,10 @@ body {
 
 .request-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    gap: 0 8px;
+    white-space: nowrap;
     margin-top: 3px;
     font-size: 12px;
 }

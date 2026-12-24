@@ -254,6 +254,10 @@ func requestLine(rl RequestLog, cols int) string {
 		note, noteColor = "websocket open", ansiGreen
 	case !rl.Stream.ClosedAt.IsZero():
 		note = "websocket closed"
+	case rl.Total-rl.Duration >= time.Second:
+		// A large response to a slow visitor, or an event stream. Below a second
+		// it would only add noise to every line. The dashboard does the same.
+		note = formatDuration(rl.Total) + " total"
 	}
 
 	// The last column stays free: erasing to the end of a full line would take

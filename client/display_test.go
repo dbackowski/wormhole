@@ -127,6 +127,7 @@ func TestRequestLine(t *testing.T) {
 		log  RequestLog
 		cols int
 		want []string
+		not  string
 	}{
 		{
 			name: "short url",
@@ -153,6 +154,19 @@ func TestRequestLine(t *testing.T) {
 			want: []string{"/" + strings.Repeat("a", 18) + "…  eee"},
 		},
 		{
+			name: "total time of a long download",
+			log:  RequestLog{Timestamp: ts, Method: "GET", URL: "/big", StatusCode: 200, Duration: 58 * time.Millisecond, Total: 6300 * time.Millisecond},
+			cols: 80,
+			want: []string{" 58ms     0B  /big  6.3s total"},
+		},
+		{
+			name: "no total when it is about the same",
+			log:  RequestLog{Timestamp: ts, Method: "GET", URL: "/small", StatusCode: 200, Duration: 58 * time.Millisecond, Total: 900 * time.Millisecond},
+			cols: 80,
+			want: []string{"/small"},
+			not:  "total",
+		},
+		{
 			name: "closed websocket",
 			log:  RequestLog{Timestamp: ts, Method: "GET", URL: "/ws", StatusCode: 101, Stream: StreamInfo{ClosedAt: ts}},
 			cols: 80,
@@ -171,6 +185,9 @@ func TestRequestLine(t *testing.T) {
 				if !strings.Contains(got, want) {
 					t.Errorf("line missing %q: %q", want, got)
 				}
+			}
+			if tt.not != "" && strings.Contains(got, tt.not) {
+				t.Errorf("line has %q: %q", tt.not, got)
 			}
 		})
 	}

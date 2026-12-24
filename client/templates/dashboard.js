@@ -90,6 +90,13 @@ function formatDuration(ns) {
     return ms < 1000 ? Math.floor(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s';
 }
 
+// The total, which includes sending the body to the visitor, only when it says
+// something: for a large download or an event stream.
+function formatDurations(req) {
+    const total = req.Total - req.Duration >= 1e9 ? ' (' + formatDuration(req.Total) + ' total)' : '';
+    return formatDuration(req.Duration) + total;
+}
+
 function decodeUTF8(binary) {
     return new TextDecoder().decode(Uint8Array.from(binary, c => c.charCodeAt(0)));
 }
@@ -230,7 +237,7 @@ function renderRequestItem(req) {
         '<div class="request-meta">' +
         '<span class="status ' + getStatusClass(req.StatusCode) + '">' + req.StatusCode + '</span>' +
         '<span class="method">' + escapeHtml(req.Method) + '</span>' +
-        '<span class="duration" title="Time the local app took to respond">' + formatDuration(req.Duration) + '</span>' +
+        '<span class="duration" title="Time the local app took to respond; total: including sending the response body">' + formatDurations(req) + '</span>' +
         wsBadge +
         replayBadge +
         errorDot +

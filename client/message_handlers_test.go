@@ -219,6 +219,53 @@ func TestHandleHTTPRequest(t *testing.T) {
 	}
 }
 
+// A slow download must not make the app look slow: Duration stops at the
+// response headers, and Total covers the body.
+func TestHandleHTTPRequestTimesHeadersAndBodyApart(t *testing.T) {
+	const bodyDelay = 50 * time.Millisecond
+	sendBody := make(chan struct{})
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush()
+		<-sendBody
+		w.Write([]byte("done"))
+	}))
+	defer app.Close()
+
+	client, _, wsServer, serverConn := newTestClient(t, app.URL)
+	defer wsServer.Close()
+	defer client.Conn.Close()
+	defer serverConn.Close()
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		runHTTPRequest(t, client, &common.Message{
+			Type: common.MessageTypeHTTPRequest, UUID: "u1", Method: "GET", URL: "/",
+			Headers: map[string][]string{"Host": {"test.example.com"}},
+		})
+	}()
+
+	var atHeaders RequestLog
+	for deadline := time.Now().Add(2 * time.Second); atHeaders.UUID == ""; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			close(sendBody)
+			t.Fatal("request not listed once its headers were in")
+		}
+		atHeaders, _ = client.history.Get("u1")
+	}
+	time.Sleep(bodyDelay)
+	close(sendBody)
+	<-finished
+
+	log, _ := client.history.Get("u1")
+	if atHeaders.Total != 0 || log.Duration != atHeaders.Duration {
+		t.Errorf("at the headers: %v, total %v; finished: %v. Want no total yet, and the duration unchanged", atHeaders.Duration, atHeaders.Total, log.Duration)
+	}
+	if log.Total < log.Duration+bodyDelay {
+		t.Errorf("Total = %v, want at least %v more than the %v to the headers", log.Total, bodyDelay, log.Duration)
+	}
+}
+
 func TestHandleHTTPRequestProxyError(t *testing.T) {
 	client, _, wsServer, serverConn := newTestClient(t, "http://127.0.0.1:1")
 	defer wsServer.Close()

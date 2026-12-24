@@ -139,13 +139,13 @@ func (c *Client) recordRequest(msg *common.Message, status int, headers http.Hea
 
 // finishRecord adds the bodies to a recorded request once they have been
 // relayed. reqBody is nil for a WebSocket handshake.
-func (c *Client) finishRecord(uuid string, reqBody, respBody *bodyCapture, err error, duration time.Duration) {
+func (c *Client) finishRecord(uuid string, reqBody, respBody *bodyCapture, err error, total time.Duration) {
 	c.history.Update(uuid, func(log *RequestLog) {
 		if reqBody != nil {
 			log.RequestBody, log.RequestBodySize = reqBody.get()
 		}
 		log.ResponseBody, log.ResponseBodySize = respBody.get()
-		log.Duration = duration
+		log.Total = total
 		log.Done = true
 		if err != nil {
 			log.Error = err.Error()
