@@ -335,17 +335,21 @@ func TestForwardResponseHeaderTimeout(t *testing.T) {
 
 func TestForwardRequestToUnreachableServer(t *testing.T) {
 	lp := NewLocalProxy(mustParseURL(t, "http://127.0.0.1:1"), 1*time.Second)
-	_, _, err := forward(t, lp, &common.Message{
+	msg := &common.Message{
 		Method:  "GET",
 		URL:     "/path",
 		Headers: map[string][]string{"Host": {"example.com"}},
-	})
-
-	if err == nil {
-		t.Fatal("Forward() expected error for unreachable server, got nil")
 	}
-	if !contains(err.Error(), "request failed") {
-		t.Errorf("error = %q, want containing %q", err.Error(), "request failed")
+	_, _, forwardErr := forward(t, lp, msg)
+	_, upgradeErr := lp.Upgrade(msg)
+
+	// Shown right after the URL, so without repeating it: on a narrow terminal
+	// that would push the reason off the line.
+	const want = "dial tcp 127.0.0.1:1: connect: connection refused"
+	for name, err := range map[string]error{"Forward": forwardErr, "Upgrade": upgradeErr} {
+		if err == nil || err.Error() != want {
+			t.Errorf("%s() error = %v, want %q", name, err, want)
+		}
 	}
 }
 

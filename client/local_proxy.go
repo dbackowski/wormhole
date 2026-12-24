@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -75,6 +76,17 @@ func (lp *LocalProxy) newRequest(ctx context.Context, req *common.Message, body 
 	return httpReq, nil
 }
 
+// do sends req and drops the method and URL that http.Client puts in front of
+// its errors: they are shown next to the request, which has both.
+func (lp *LocalProxy) do(req *http.Request) (*http.Response, error) {
+	resp, err := lp.client.Do(req)
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
+	}
+	return resp, err
+}
+
 // Forward sends req to the local app with body, and returns its response with
 // the hop-by-hop headers removed. The caller must close the response Body.
 func (lp *LocalProxy) Forward(ctx context.Context, req *common.Message, body io.Reader) (*http.Response, error) {
@@ -83,9 +95,9 @@ func (lp *LocalProxy) Forward(ctx context.Context, req *common.Message, body io.
 		return nil, err
 	}
 
-	httpResp, err := lp.client.Do(httpReq)
+	httpResp, err := lp.do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, err
 	}
 	common.RemoveHopByHopHeaders(httpResp.Header)
 	return httpResp, nil
@@ -108,9 +120,5 @@ func (lp *LocalProxy) Upgrade(req *common.Message) (*http.Response, error) {
 	// in frameParser instead if the bandwidth matters.
 	httpReq.Header.Del("Sec-WebSocket-Extensions")
 
-	httpResp, err := lp.client.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
-	}
-	return httpResp, nil
+	return lp.do(httpReq)
 }
