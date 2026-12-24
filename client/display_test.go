@@ -338,3 +338,25 @@ func TestLineDisplay(t *testing.T) {
 		t.Errorf("status cleared = %q, want reconnected", got)
 	}
 }
+
+// A visitor picks the URL, so it must not carry control characters to the
+// terminal: U+009B starts an escape sequence like ESC [ does, and U+202E
+// reverses the text after it.
+func TestRequestLine_StripsControlCharacters(t *testing.T) {
+	rl := RequestLog{
+		Method: "GET", StatusCode: 502,
+		URL:   "/zażółć/日本?a=\u009b2J\u202eb\x9b",
+		Error: "bad\x1b[2J\nthing",
+	}
+	var log strings.Builder
+	NewLineDisplay(&log).Render(Frame{Logs: []RequestLog{{Method: rl.Method, StatusCode: rl.StatusCode, URL: rl.URL, Error: rl.Error, Done: true}}})
+
+	for name, got := range map[string]string{
+		"terminal": ansiEscape.ReplaceAllString(requestLine(rl, 200), ""),
+		"log":      log.String(),
+	} {
+		if want := "/zażółć/日本?a=\ufffd2J\ufffdb\ufffd  bad\ufffd[2J\ufffdthing"; !strings.Contains(got, want) {
+			t.Errorf("%s line = %q, want it to contain %q", name, got, want)
+		}
+	}
+}

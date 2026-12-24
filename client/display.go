@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/sys/unix"
 )
@@ -248,7 +249,7 @@ func requestLine(rl RequestLog, cols int) string {
 	note, noteColor := "", ansiDim
 	switch {
 	case rl.Error != "":
-		note, noteColor = rl.Error, ansiRed
+		note, noteColor = printable(rl.Error), ansiRed
 	case rl.Stream.Open:
 		note, noteColor = "websocket open", ansiGreen
 	case !rl.Stream.ClosedAt.IsZero():
@@ -263,7 +264,7 @@ func requestLine(rl RequestLog, cols int) string {
 		noteWidth = 2 + len([]rune(note))
 	}
 	// A long note may take at most half the room from the URL.
-	url := truncate(rl.URL, max(room-noteWidth, room/2))
+	url := truncate(printable(rl.URL), max(room-noteWidth, room/2))
 	note = truncate(note, room-2-len([]rune(url)))
 
 	// A WebSocket has no response body, and its traffic is in the Web UI.
@@ -309,6 +310,17 @@ func formatBytes(n int) string {
 	default:
 		return fmt.Sprintf("%dGB", n>>30)
 	}
+}
+
+// printable replaces what does not print, such as control characters: a
+// visitor picks the URL, and could otherwise send the terminal escape sequences.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return unicode.ReplacementChar
+	}, s)
 }
 
 // truncate cuts s to width columns, ending it with an ellipsis if it was cut.
