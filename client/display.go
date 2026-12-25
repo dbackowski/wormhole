@@ -241,9 +241,9 @@ func formatRate(r float64) string {
 	return fmt.Sprintf("%.0f/s", r)
 }
 
-// Columns before the URL: indent, time, method, status, duration and response
-// size with their gaps.
-const requestPrefixWidth = 2 + 8 + 2 + 7 + 1 + 3 + 1 + 5 + 1 + 6 + 2
+// Columns before the URL: indent, time, method, status, duration with total, and
+// response size with their gaps.
+const requestPrefixWidth = 2 + 8 + 2 + 7 + 1 + 3 + 1 + 5 + 6 + 1 + 6 + 2
 
 func requestLine(rl RequestLog, cols int) string {
 	note, noteColor := "", ansiDim
@@ -254,10 +254,6 @@ func requestLine(rl RequestLog, cols int) string {
 		note, noteColor = "websocket open", ansiGreen
 	case !rl.Stream.ClosedAt.IsZero():
 		note = "websocket closed"
-	case rl.Total-rl.Duration >= time.Second:
-		// A large response to a slow visitor, or an event stream. Below a second
-		// it would only add noise to every line. The dashboard does the same.
-		note = formatDuration(rl.Total) + " total"
 	}
 
 	// The last column stays free: erasing to the end of a full line would take
@@ -277,23 +273,41 @@ func requestLine(rl RequestLog, cols int) string {
 		size = formatBytes(rl.ResponseBodySize)
 	}
 
-	line := fmt.Sprintf("  %s%s%s  %-7s %s %s%5s %6s%s  %s",
+	// A large response to a slow visitor, or an event stream. Below a second it
+	// would only add noise to every line. The dashboard does the same.
+	total := ""
+	if rl.Total-rl.Duration >= time.Second {
+		total = "/" + formatDuration(rl.Total)
+	}
+
+	line := fmt.Sprintf("  %s%s%s  %-7s %s %s%5s%-6s %6s%s  %s",
 		ansiDim, rl.Timestamp.Format(time.TimeOnly), ansiReset,
 		rl.Method, colorStatus(rl.StatusCode),
-		ansiDim, formatDuration(rl.Duration), size, ansiReset, url)
+		ansiDim, formatDuration(rl.Duration), total, size, ansiReset, url)
 	if note != "" {
 		line += "  " + noteColor + note + ansiReset
 	}
 	return line
 }
 
-// formatDuration fits the 5 columns the terminal gives it up to 99.9 s, well
-// past the request timeout.
+// formatDuration fits the 5 columns the terminal gives it: an event stream can
+// stay open for hours, so it gets coarser as it grows.
 func formatDuration(d time.Duration) string {
-	if d < time.Second {
+	h, m, s := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
+	switch {
+	case d < time.Second:
 		return fmt.Sprintf("%dms", d.Milliseconds())
+	case d < 99950*time.Millisecond: // rounds to 100.0s from here
+		return fmt.Sprintf("%.1fs", d.Seconds())
+	case d < 10*time.Minute:
+		return fmt.Sprintf("%dm%02ds", m, s)
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", m)
+	case d < 10*time.Hour:
+		return fmt.Sprintf("%dh%02dm", h, m)
+	default:
+		return fmt.Sprintf("%dh", h)
 	}
-	return fmt.Sprintf("%.1fs", d.Seconds())
 }
 
 // formatBytes fits the 6 columns the terminal gives it, up to 99,999 GB.

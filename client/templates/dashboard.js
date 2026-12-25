@@ -87,13 +87,16 @@ function formatBytes(n) {
 // Duration arrives in nanoseconds, as Go encodes a time.Duration.
 function formatDuration(ns) {
     const ms = ns / 1e6;
-    return ms < 1000 ? Math.floor(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s';
+    if (ms < 1000) return Math.floor(ms) + ' ms';
+    if (ms < 99950) return (ms / 1000).toFixed(1) + ' s';
+    const s = Math.floor(ms / 1000), min = Math.floor(s / 60);
+    return min < 60 ? min + ' min ' + s % 60 + ' s' : Math.floor(min / 60) + ' h ' + min % 60 + ' min';
 }
 
 // The total, which includes sending the body to the visitor, only when it says
 // something: for a large download or an event stream.
 function formatDurations(req) {
-    const total = req.Total - req.Duration >= 1e9 ? ' (' + formatDuration(req.Total) + ' total)' : '';
+    const total = req.Total - req.Duration >= 1e9 ? ' / ' + formatDuration(req.Total) : '';
     return formatDuration(req.Duration) + total;
 }
 
@@ -237,7 +240,7 @@ function renderRequestItem(req) {
         '<div class="request-meta">' +
         '<span class="status ' + getStatusClass(req.StatusCode) + '">' + req.StatusCode + '</span>' +
         '<span class="method">' + escapeHtml(req.Method) + '</span>' +
-        '<span class="duration" title="Time the local app took to respond; total: including sending the response body">' + formatDurations(req) + '</span>' +
+        '<span class="duration" title="Time the local app took to respond / total time, including sending the response body">' + formatDurations(req) + '</span>' +
         wsBadge +
         replayBadge +
         errorDot +

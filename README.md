@@ -160,7 +160,7 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=mysubdomain -loc
 When the client is running, a dashboard is available at `http://localhost:4040` where you can:
 
 - See the active tunnel URL
-- View recent requests with method, path, status code, duration (how long your local app took to respond, plus the total when sending the body took at least a second longer, as in `58 ms (6.3 s total)`), and timestamp
+- View recent requests with method, path, status code, duration (how long your local app took to respond, plus the total when sending the body took at least a second longer, as in `58 ms / 6.3 s`; the terminal view shows the same), and timestamp
 - Inspect request/response headers and bodies
 - See query parameters and form-encoded request bodies (`application/x-www-form-urlencoded`) decoded as name/value pairs, with the raw body still shown
 - For WebSockets: see whether each socket is open, the bytes and message counts in each direction, and its recent messages (text, JSON, binary as hex, close codes)

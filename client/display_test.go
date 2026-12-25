@@ -133,7 +133,7 @@ func TestRequestLine(t *testing.T) {
 			name: "short url",
 			log:  RequestLog{Timestamp: ts, Method: "POST", URL: "/api/data", StatusCode: 201, Duration: 42 * time.Millisecond, ResponseBodySize: 1536},
 			cols: 80,
-			want: []string{"10:30:45", "POST", "201  42ms  1.5KB  /api/data"},
+			want: []string{"10:30:45", "POST", "201  42ms        1.5KB  /api/data"},
 		},
 		{
 			name: "long url is cut to the terminal width",
@@ -151,20 +151,26 @@ func TestRequestLine(t *testing.T) {
 			name: "long error leaves room for the url",
 			log:  RequestLog{Timestamp: ts, Method: "GET", URL: long, StatusCode: 502, Error: strings.Repeat("e", 300)},
 			cols: 80,
-			want: []string{"/" + strings.Repeat("a", 18) + "…  eee"},
+			want: []string{"/" + strings.Repeat("a", 15) + "…  eee"},
 		},
 		{
 			name: "total time of a long download",
 			log:  RequestLog{Timestamp: ts, Method: "GET", URL: "/big", StatusCode: 200, Duration: 58 * time.Millisecond, Total: 6300 * time.Millisecond},
 			cols: 80,
-			want: []string{" 58ms     0B  /big  6.3s total"},
+			want: []string{" 58ms/6.3s      0B  /big"},
+		},
+		{
+			name: "total next to an error, at its widest",
+			log:  RequestLog{Timestamp: ts, Method: "GET", URL: "/big", StatusCode: 200, Duration: 644 * time.Millisecond, Total: 2*time.Hour + 5*time.Minute, ResponseBodySize: 18 << 20, Error: "browser closed"},
+			cols: 80,
+			want: []string{"644ms/2h05m   18MB  /big  browser closed"},
 		},
 		{
 			name: "no total when it is about the same",
 			log:  RequestLog{Timestamp: ts, Method: "GET", URL: "/small", StatusCode: 200, Duration: 58 * time.Millisecond, Total: 900 * time.Millisecond},
 			cols: 80,
 			want: []string{"/small"},
-			not:  "total",
+			not:  "ms/",
 		},
 		{
 			name: "closed websocket",
@@ -204,11 +210,19 @@ func TestFormatDuration(t *testing.T) {
 		{999 * time.Millisecond, "999ms"},
 		{time.Second, "1.0s"},
 		{10*time.Second + 400*time.Millisecond, "10.4s"},
+		{99949 * time.Millisecond, "99.9s"},
+		{99950 * time.Millisecond, "1m39s"},
+		{9*time.Minute + 59*time.Second, "9m59s"},
+		{59*time.Minute + 59*time.Second, "59m"},
+		{2*time.Hour + 5*time.Minute, "2h05m"},
+		{30 * time.Hour, "30h"},
 	}
 
 	for _, tt := range tests {
 		if got := formatDuration(tt.d); got != tt.want {
 			t.Errorf("formatDuration(%v) = %q, want %q", tt.d, got, tt.want)
+		} else if len(got) > 5 {
+			t.Errorf("formatDuration(%v) = %q, wider than its 5 columns", tt.d, got)
 		}
 	}
 }
