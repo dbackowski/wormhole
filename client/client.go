@@ -46,6 +46,10 @@ type RequestLog struct {
 	RequestBodySize  int // full size before truncation
 	ResponseBodySize int
 
+	// A chunked request body whose end was never read, so RequestBodySize is
+	// only a part of it.
+	RequestBodyIncomplete bool `json:",omitempty"`
+
 	ReplayOf string      `json:",omitempty"` // UUID of the request this one replayed, see Client.Replay
 	Stream   StreamInfo  `json:",omitzero"`
 	Messages []WSMessage `json:"-"` // served on their own, see RequestHistory.GetMessages

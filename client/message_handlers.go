@@ -52,8 +52,8 @@ func (c *Client) handleHTTPRequest(msg *common.Message, st *common.Stream) {
 	}()
 
 	start := time.Now()
-	reqBody := &bodyCapture{}
-	resp, err := c.proxy.Forward(ctx, msg, io.TeeReader(st, reqBody))
+	reqBody := &bodyCapture{src: st}
+	resp, err := c.proxy.Forward(ctx, msg, reqBody)
 	if err != nil {
 		c.relayError(msg, reqBody, err, start)
 		return
@@ -89,8 +89,11 @@ func (c *Client) relayResponse(msg *common.Message, st *common.Stream, resp *htt
 
 // relayError answers a request the local app could not take with 502.
 func (c *Client) relayError(msg *common.Message, reqBody *bodyCapture, err error, start time.Time) {
+	duration := time.Since(start)
+	// Before the response, which makes the server drop the rest of the body.
+	reqBody.readRest(msg.Headers)
 	c.sendWholeResponse(msg.UUID, http.StatusBadGateway) //nolint:errcheck // nowhere to report it, see HandleConnection
-	c.recordRequest(msg, http.StatusBadGateway, nil, err, StreamInfo{}, time.Since(start))
+	c.recordRequest(msg, http.StatusBadGateway, nil, err, StreamInfo{}, duration)
 
 	respBody := &bodyCapture{}
 	respBody.Write([]byte(http.StatusText(http.StatusBadGateway))) //nolint:errcheck
@@ -143,6 +146,10 @@ func (c *Client) finishRecord(uuid string, reqBody, respBody *bodyCapture, err e
 	c.history.Update(uuid, func(log *RequestLog) {
 		if reqBody != nil {
 			log.RequestBody, log.RequestBodySize = reqBody.get()
+			// The app may answer, or fail, without taking the whole body.
+			length, chunked := declaredBody(log.RequestHeaders)
+			log.RequestBodySize = max(log.RequestBodySize, int(length))
+			log.RequestBodyIncomplete = chunked && !reqBody.ended()
 		}
 		log.ResponseBody, log.ResponseBodySize = respBody.get()
 		log.Total = total
@@ -159,7 +166,7 @@ var (
 	errReplayNotFound   = errors.New("request is no longer in the history")
 	errReplayInProgress = errors.New("request is still in progress")
 	errReplayWebSocket  = errors.New("WebSocket handshakes cannot be replayed")
-	errReplayTruncated  = errors.New("request body was cut to its first 64 KB in the history, so it cannot be replayed")
+	errReplayTruncated  = errors.New("the history holds only the start of the request body (it is over 64 KB, or was not read to its end), so it cannot be replayed")
 )
 
 // Replay sends the request recorded under id to the local app again, and
@@ -175,7 +182,7 @@ func (c *Client) Replay(id string) (string, error) {
 		return "", errReplayInProgress
 	case http.Header(orig.RequestHeaders).Get("Upgrade") != "":
 		return "", errReplayWebSocket
-	case orig.RequestBodySize > len(orig.RequestBody):
+	case orig.RequestBodySize > len(orig.RequestBody) || orig.RequestBodyIncomplete:
 		return "", errReplayTruncated
 	}
 
@@ -187,16 +194,20 @@ func (c *Client) Replay(id string) (string, error) {
 		Headers: orig.RequestHeaders,
 	}
 	start := time.Now()
-	reqBody := &bodyCapture{}
+	reqBody := &bodyCapture{src: bytes.NewReader(orig.RequestBody)}
 	// Not the dashboard's request context: the body is read after the handler
 	// has returned.
-	resp, err := c.proxy.Forward(context.Background(), msg, io.TeeReader(bytes.NewReader(orig.RequestBody), reqBody))
+	resp, err := c.proxy.Forward(context.Background(), msg, reqBody)
+	duration := time.Since(start)
+	if err != nil {
+		reqBody.readRest(msg.Headers) // so that the replay can be replayed
+	}
 
 	status, headers := http.StatusBadGateway, http.Header(nil)
 	if err == nil {
 		status, headers = resp.StatusCode, resp.Header
 	}
-	c.recordRequest(msg, status, headers, err, StreamInfo{}, time.Since(start))
+	c.recordRequest(msg, status, headers, err, StreamInfo{}, duration)
 	c.history.Update(msg.UUID, func(log *RequestLog) { log.ReplayOf = id })
 
 	respBody := &bodyCapture{}
@@ -219,12 +230,48 @@ func (c *Client) Replay(id string) (string, error) {
 }
 
 // bodyCapture keeps the head of a body for the history, MaxStoredBodySize
-// bytes at most, and counts all of it. The request body can still be read
-// while the response is recorded, hence the lock.
+// bytes at most, and counts all of it. A response body is written to it; a
+// request body is read through it, from src. The request body can still be
+// read while the response is recorded, hence the lock.
 type bodyCapture struct {
+	src io.Reader
+
 	mu   sync.Mutex
 	head []byte
 	size int
+	eof  bool // src was read to its end
+}
+
+func (b *bodyCapture) Read(p []byte) (int, error) {
+	n, err := b.src.Read(p)
+	b.Write(p[:n]) //nolint:errcheck // never fails
+	if err == io.EOF {
+		b.mu.Lock()
+		b.eof = true
+		b.mu.Unlock()
+	}
+	return n, err
+}
+
+// readRest reads what the local app left of a request body when it failed,
+// most often all of it, the app being down: the history then has the body to
+// show and replay. It stops once past what the history keeps, so a large
+// upload is not taken in for nothing. b is nil for a WebSocket handshake.
+func (b *bodyCapture) readRest(headers http.Header) {
+	if b == nil {
+		return
+	}
+	if length, chunked := declaredBody(headers); length <= 0 && !chunked {
+		return
+	}
+	_, size := b.get()
+	io.Copy(io.Discard, io.LimitReader(b, int64(MaxStoredBodySize+1-size))) //nolint:errcheck // a cut body is recorded as such
+}
+
+func (b *bodyCapture) ended() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.eof
 }
 
 func (b *bodyCapture) Write(p []byte) (int, error) {

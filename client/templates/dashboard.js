@@ -63,17 +63,18 @@ function prettyJSON(text) {
     }
 }
 
-function formatBody(body, size) {
-    if (!body || body.length === 0) {
+// incomplete: the body's end was never read, so size is not its full size.
+function formatBody(body, size, incomplete) {
+    if (!body && !size && !incomplete) {
         return '<span class="no-content">No body</span>';
     }
     // atob gives one character per byte; the byte count is what size compares with.
-    const raw = atob(body);
+    const raw = atob(body || '');
     const decoded = decodeUTF8(raw);
     let html = escapeHtml(prettyJSON(decoded));
-    if (size > raw.length) {
-        html += '\n\n<span class="no-content">Truncated: showing first ' +
-            raw.length.toLocaleString() + ' of ' + size.toLocaleString() + ' bytes</span>';
+    if (size > raw.length || incomplete) {
+        html += (html && '\n\n') + '<span class="no-content">Truncated: showing first ' +
+            raw.length.toLocaleString() + (incomplete ? '' : ' of ' + size.toLocaleString()) + ' bytes</span>';
     }
     return html;
 }
@@ -313,7 +314,7 @@ function renderDetails(inHistory) {
     const storedBody = req.RequestBody ? atob(req.RequestBody).length : 0;
     let replayBlocked = '';
     if (req.Stream) replayBlocked = 'WebSocket handshakes cannot be replayed';
-    else if (req.RequestBodySize > storedBody) replayBlocked = 'Body was cut to its first 64 KB, so it cannot be replayed';
+    else if (req.RequestBodySize > storedBody || req.RequestBodyIncomplete) replayBlocked = 'Only the start of the body was stored';
     replayButton.disabled = Boolean(replayBlocked);
     replayButton.title = replayBlocked || 'Send this request to your local app again';
 
@@ -355,7 +356,7 @@ function renderDetails(inHistory) {
     if (isForm) {
         const raw = atob(req.RequestBody);
         let html = formatRows([...new URLSearchParams(decodeUTF8(raw))]);
-        if (req.RequestBodySize > raw.length) {
+        if (req.RequestBodySize > raw.length || req.RequestBodyIncomplete) {
             html += '<div class="no-content">Truncated: the last field may be cut short</div>';
         }
         document.getElementById('formData').innerHTML = html;
@@ -363,7 +364,7 @@ function renderDetails(inHistory) {
 
     document.getElementById('requestHeaders').innerHTML = formatHeaders(req.RequestHeaders);
     document.getElementById('responseHeaders').innerHTML = formatHeaders(req.ResponseHeaders);
-    document.getElementById('requestBody').innerHTML = formatBody(req.RequestBody, req.RequestBodySize);
+    document.getElementById('requestBody').innerHTML = formatBody(req.RequestBody, req.RequestBodySize, req.RequestBodyIncomplete);
     document.getElementById('responseBody').innerHTML = formatBody(req.ResponseBody, req.ResponseBodySize);
 
     document.getElementById('detailsPanel').classList.add('visible');

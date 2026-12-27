@@ -63,9 +63,7 @@ func (lp *LocalProxy) newRequest(ctx context.Context, req *common.Message, body 
 		httpReq.Header.Set("User-Agent", "") // keeps Go from sending its own
 	}
 
-	headers := http.Header(req.Headers)
-	length, _ := strconv.ParseInt(headers.Get("Content-Length"), 10, 64)
-	chunked := strings.EqualFold(headers.Get("Transfer-Encoding"), "chunked")
+	length, chunked := declaredBody(req.Headers)
 	if body != nil && (length > 0 || chunked) {
 		httpReq.Body = io.NopCloser(body)
 		httpReq.ContentLength = length
@@ -74,6 +72,13 @@ func (lp *LocalProxy) newRequest(ctx context.Context, req *common.Message, body 
 		}
 	}
 	return httpReq, nil
+}
+
+// declaredBody is what headers say of the body that follows them: its length,
+// or that it is chunked, of unknown length. Neither means there is none.
+func declaredBody(headers http.Header) (length int64, chunked bool) {
+	length, _ = strconv.ParseInt(headers.Get("Content-Length"), 10, 64)
+	return length, strings.EqualFold(headers.Get("Transfer-Encoding"), "chunked")
 }
 
 // do sends req and drops the method and URL that http.Client puts in front of

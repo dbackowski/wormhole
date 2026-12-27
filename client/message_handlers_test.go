@@ -1,10 +1,13 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -555,5 +558,119 @@ func TestBodyCaptureKeepsHeadAndCountsAll(t *testing.T) {
 	head, size := b.get()
 	if len(head) != MaxStoredBodySize || size != 3*len(chunk) {
 		t.Errorf("head %d bytes, size %d; want %d and %d", len(head), size, MaxStoredBodySize, 3*len(chunk))
+	}
+}
+
+// A webhook that came while the app was down can be replayed once it is up:
+// the history has its body although no app ever took it.
+func TestReplayAfterAppWasDown(t *testing.T) {
+	for name, framing := range map[string][2]string{
+		"length":  {"Content-Length", "5"},
+		"chunked": {"Transfer-Encoding", "chunked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := ln.Addr().String()
+			ln.Close()
+
+			client, _, wsServer, serverConn := newTestClient(t, "http://"+addr)
+			defer wsServer.Close()
+			defer client.Conn.Close()
+			defer serverConn.Close()
+
+			runHTTPRequest(t, client, &common.Message{
+				Type:    common.MessageTypeHTTPRequest,
+				UUID:    "orig",
+				Method:  "POST",
+				URL:     "/hook",
+				Headers: map[string][]string{"Host": {"test.example.com"}, framing[0]: {framing[1]}},
+				Body:    []byte("hello"),
+			})
+			if head, _ := readTunnelResponse(t, serverConn); head.Status != http.StatusBadGateway {
+				t.Fatalf("status = %d, want 502", head.Status)
+			}
+
+			// Still down: the failed replay must be replayable too.
+			failed, err := client.Replay("orig")
+			if err != nil {
+				t.Fatalf("Replay() while down error = %v", err)
+			}
+
+			if ln, err = net.Listen("tcp", addr); err != nil {
+				t.Skipf("port was taken meanwhile: %v", err)
+			}
+			got := make(chan string, 1)
+			app := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				got <- string(body)
+			})}
+			go app.Serve(ln) //nolint:errcheck
+			defer app.Close()
+
+			for _, id := range []string{"orig", failed} {
+				replayed, err := client.Replay(id)
+				if err != nil {
+					t.Fatalf("Replay(%s) error = %v", id, err)
+				}
+				if log, _ := client.history.Get(replayed); log.StatusCode != http.StatusOK {
+					t.Fatalf("replay = %d %q, want 200", log.StatusCode, log.Error)
+				}
+				if body := <-got; body != "hello" {
+					t.Errorf("app got body %q, want hello", body)
+				}
+			}
+		})
+	}
+}
+
+// With the app down, only as much of an upload is read as the history keeps,
+// and Replay refuses the part it has.
+func TestReplayRefusesPartOfBody(t *testing.T) {
+	big := make([]byte, 2*MaxStoredBodySize)
+	for name, tc := range map[string]struct {
+		header, value string
+		body          []byte
+		finished      bool // or the visitor broke off the upload
+	}{
+		"large":             {"Content-Length", strconv.Itoa(len(big)), big, true},
+		"large chunked":     {"Transfer-Encoding", "chunked", big, true},
+		"broken off":        {"Content-Length", "10", []byte("hello"), false},
+		"broken off chunks": {"Transfer-Encoding", "chunked", []byte("hello"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, _, wsServer, serverConn := newTestClient(t, "http://127.0.0.1:1")
+			defer wsServer.Close()
+			defer client.Conn.Close()
+			defer serverConn.Close()
+
+			st, err := client.bodies.Open("orig", client.safeWriteJSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.bodies.Deliver("orig", tc.body)
+			if tc.finished {
+				client.bodies.Finish("orig")
+			} else {
+				time.AfterFunc(50*time.Millisecond, func() { client.bodies.Reset("orig") })
+			}
+			client.handleHTTPRequest(&common.Message{
+				UUID: "orig", Method: "POST", URL: "/",
+				Headers: map[string][]string{"Host": {"test.example.com"}, tc.header: {tc.value}},
+			}, st)
+
+			log, _ := client.history.Get("orig")
+			if want := min(len(tc.body), MaxStoredBodySize); len(log.RequestBody) != want {
+				t.Errorf("stored %d bytes, want %d", len(log.RequestBody), want)
+			}
+			if tc.header == "Content-Length" && strconv.Itoa(log.RequestBodySize) != tc.value {
+				t.Errorf("RequestBodySize = %d, want %s", log.RequestBodySize, tc.value)
+			}
+			if _, err := client.Replay("orig"); !errors.Is(err, errReplayTruncated) {
+				t.Errorf("Replay() error = %v, want errReplayTruncated", err)
+			}
+		})
 	}
 }
