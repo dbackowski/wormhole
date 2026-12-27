@@ -201,7 +201,7 @@ func clientIP(r *http.Request) string {
 	if ip := r.Header.Get("Fly-Client-IP"); ip != "" {
 		return ip
 	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+	if xff := strings.Join(r.Header["X-Forwarded-For"], ","); xff != "" {
 		return strings.TrimSpace(xff[strings.LastIndex(xff, ",")+1:])
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

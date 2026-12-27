@@ -206,6 +206,24 @@ func TestPrepareRequestHeaders_ForwardedForAppends(t *testing.T) {
 	}
 }
 
+// A proxy may add the visitor's IP as a second line, behind one the visitor
+// sent: the app must get both, and the admin page show the proxy's.
+func TestForwardedForOnSeparateLines(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Host = "foo.localhost"
+	r.RemoteAddr = "10.0.0.1:1000"
+	r.Header["X-Forwarded-For"] = []string{"6.6.6.6", "203.0.113.7"}
+
+	headers := newTestServer(t).prepareRequestHeaders(r)
+
+	if got := headers["X-Forwarded-For"]; len(got) != 1 || got[0] != "6.6.6.6, 203.0.113.7, 10.0.0.1" {
+		t.Errorf("X-Forwarded-For = %q, want [6.6.6.6, 203.0.113.7, 10.0.0.1] on one line", got)
+	}
+	if got := clientIP(r); got != "203.0.113.7" {
+		t.Errorf("clientIP() = %q, want 203.0.113.7", got)
+	}
+}
+
 func TestPrepareRequestHeaders_ForwardedHost(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Host = "foo.localhost"

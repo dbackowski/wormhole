@@ -171,7 +171,9 @@ func (s *Server) prepareRequestHeaders(r *http.Request) map[string][]string {
 
 func (s *Server) setForwardedHeaders(headers http.Header, r *http.Request) {
 	if clientIP, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && clientIP != "" {
-		if prior := headers.Get("X-Forwarded-For"); prior != "" {
+		// All lines: some proxies (HAProxy) add the client IP as a line of its
+		// own, behind one the visitor may have sent.
+		if prior := strings.Join(headers["X-Forwarded-For"], ", "); prior != "" {
 			headers.Set("X-Forwarded-For", prior+", "+clientIP)
 		} else {
 			headers.Set("X-Forwarded-For", clientIP)
