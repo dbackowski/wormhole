@@ -178,6 +178,51 @@ func TestTunnelUpgrade_RelaysBothDirections(t *testing.T) {
 	waitForStreams(t, s, 0)
 }
 
+// The read deadline of a request is shorter than the time an app has to answer
+// a handshake, and must not end the wait with an empty 200.
+func TestTunnelUpgrade_SlowHandshake(t *testing.T) {
+	s, srv, tunnel := startTunnel(t)
+	s.bodyReadTimeout = 50 * time.Millisecond
+	s.responseTimeout = 500 * time.Millisecond
+
+	_, br := dialBrowser(t, srv)
+	req := readTunnel(t, tunnel)
+	time.Sleep(4 * s.bodyReadTimeout)
+	acceptUpgrade(t, tunnel, req.UUID)
+	readSwitch(t, br)
+
+	// Never answered.
+	_, br = dialBrowser(t, srv)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatalf("read handshake response: %v", err)
+	}
+	if resp.StatusCode != http.StatusGatewayTimeout {
+		t.Errorf("status = %d, want 504", resp.StatusCode)
+	}
+}
+
+// A handshake may declare a body and never send it. The server must not wait
+// for it forever once it has answered.
+func TestTunnelUpgrade_StalledBodyIsCutOff(t *testing.T) {
+	s, srv, _ := startTunnel(t)
+	s.bodyReadTimeout = 200 * time.Millisecond
+	s.responseTimeout = 50 * time.Millisecond
+
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("dial server: %v", err)
+	}
+	defer conn.Close()
+	fmt.Fprint(conn, "GET / HTTP/1.1\r\nHost: foo.localhost\r\nConnection: Upgrade\r\n"+
+		"Upgrade: websocket\r\nContent-Length: 10\r\n\r\n")
+
+	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := io.Copy(io.Discard, conn); err != nil {
+		t.Errorf("connection still open after the read deadline: %v", err)
+	}
+}
+
 func TestTunnelUpgrade_BrowserCloseNotifiesClient(t *testing.T) {
 	s, srv, tunnel := startTunnel(t)
 	conn, _, id := openSocket(t, srv, tunnel)

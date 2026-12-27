@@ -57,6 +57,14 @@ func (s *Server) tunnelUpgrade(w http.ResponseWriter, r *http.Request, connectio
 		return
 	}
 
+	// Behind a handshake the server is already reading the connection, to
+	// notice the browser leaving, and routeRequest's read deadline would pass
+	// for that before the app's answer is due. One that declares a body, which
+	// nothing here reads, keeps the deadline: it bounds the discarding of it.
+	if r.ContentLength == 0 {
+		http.NewResponseController(w).SetReadDeadline(time.Time{}) //nolint:errcheck // nothing to clear where unsupported
+	}
+
 	noBody := make(chan struct{})
 	close(noBody)
 	responseMsg := s.awaitResponse(r.Context(), w, connection, responseChan, noBody, func() bool { return false })
