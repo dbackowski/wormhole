@@ -484,3 +484,28 @@ func TestHandlersDispatch(t *testing.T) {
 		t.Error("Dispatch() of an unknown type: want an error")
 	}
 }
+
+// After a write times out, gorilla/websocket fails every later one. The loop
+// must end at once, for the client to reconnect, not when the heartbeat expires.
+func TestWriteJSON_FailedWriteEndsMessageLoop(t *testing.T) {
+	pair := newWSTestPair(t)
+	defer pair.cleanup()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		RunMessageLoop(pair.server, Handlers{}, DefaultHeartbeat(), func(error) {}, func(*Message, error) {})
+	}()
+
+	// Fill the connection until a write is stuck on a peer that does not read.
+	// A raw write, for WriteJSON's own deadline is too long for a test.
+	pair.server.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+	if err := pair.server.WriteMessage(websocket.TextMessage, make([]byte, 64<<20)); err == nil {
+		t.Fatal("write to a peer that does not read succeeded")
+	}
+
+	if err := WriteJSON(pair.server, &Message{Type: MessageTypeStreamData}); err == nil {
+		t.Fatal("WriteJSON() after a timed out write succeeded")
+	}
+	waitFor(t, done, "the loop to end")
+}

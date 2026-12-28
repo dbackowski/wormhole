@@ -57,6 +57,10 @@ func RunMessageLoop(conn *websocket.Conn, handlers Handlers, hb Heartbeat, onRea
 // WriteJSON writes v as one text message. Messages stay small, a body chunk
 // at most, so one deadline fits all.
 // Callers must serialize writes.
+//
+// A failed write closes conn: gorilla/websocket fails every later one too, so
+// the tunnel is dead, and closing ends its message loop now rather than when
+// the heartbeat expires, up to PongWait later.
 func WriteJSON(conn *websocket.Conn, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -65,7 +69,11 @@ func WriteJSON(conn *websocket.Conn, v any) error {
 	if err := conn.SetWriteDeadline(time.Now().Add(WriteWait)); err != nil {
 		return err
 	}
-	return conn.WriteMessage(websocket.TextMessage, data)
+	if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		conn.Close()
+		return err
+	}
+	return nil
 }
 
 func pingLoop(conn *websocket.Conn, hb Heartbeat, done <-chan struct{}) {
