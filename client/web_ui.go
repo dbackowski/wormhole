@@ -1,15 +1,20 @@
 package client
 
 import (
+	"bytes"
+	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/dbackowski/wormhole/common"
 )
@@ -118,7 +123,48 @@ func (ui *WebUI) handleRequest(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	writeJSON(w, log)
+	details := requestDetails{RequestLog: log}
+	encoding := http.Header(log.ResponseHeaders).Get("Content-Encoding")
+	if body, whole, ok := decompress(log.ResponseBody, encoding); ok {
+		details.ResponseBody, details.ResponseBodyDecoded, details.ResponseBodyCut = body, encoding, !whole
+	}
+	writeJSON(w, details)
+}
+
+// requestDetails is one request as the dashboard shows it.
+type requestDetails struct {
+	RequestLog
+	ResponseBodyDecoded string `json:",omitempty"` // Content-Encoding that ResponseBody was decompressed from
+	ResponseBodyCut     bool   `json:",omitempty"` // the decompressed body is only the start
+}
+
+// maxDecodedBody bounds what a stored body may decompress to: 64 KB of gzip
+// can hold 64 MB of zeros.
+const maxDecodedBody = 1 << 20
+
+// decompress undoes the Content-Encoding of a stored body, for the dashboard to
+// show. whole is false if there is more than the body returned, which a body
+// cut at MaxStoredBodySize leads to. ok is false if the body is not
+// compressed, or not in a way the standard library knows, such as br.
+func decompress(body []byte, encoding string) (decoded []byte, whole, ok bool) {
+	var r io.Reader
+	var err error
+	switch strings.ToLower(strings.TrimSpace(encoding)) {
+	case "gzip", "x-gzip":
+		r, err = gzip.NewReader(bytes.NewReader(body))
+	case "deflate":
+		r, err = zlib.NewReader(bytes.NewReader(body))
+	default:
+		return nil, false, false
+	}
+	if err != nil {
+		return nil, false, false
+	}
+	decoded, err = io.ReadAll(io.LimitReader(r, maxDecodedBody+1))
+	if len(decoded) > maxDecodedBody {
+		return decoded[:maxDecodedBody], false, true
+	}
+	return decoded, err == nil, err == nil || len(decoded) > 0
 }
 
 // handleReplay answers with the new entry's UUID. A POST with no body is one

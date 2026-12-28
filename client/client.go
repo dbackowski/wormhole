@@ -24,15 +24,18 @@ var (
 	// ErrDomainReserved: an admin reserved the domain for another user.
 	ErrDomainReserved = errors.New("domain is reserved for another user")
 
+	// ErrVersionMismatch: client and server are from different releases.
+	ErrVersionMismatch = errors.New("client and server versions do not match")
+
 	errReconnectCancelled = errors.New("reconnect cancelled")
 )
 
 type RequestLog struct {
 	UUID            string
-	Timestamp       time.Time
+	Timestamp       time.Time // when the request arrived
 	Method          string
 	URL             string
-	StatusCode      int
+	StatusCode      int // 0 while the local app has not responded
 	RequestHeaders  map[string][]string
 	RequestBody     []byte // at most MaxStoredBodySize bytes, see RequestBodySize
 	ResponseHeaders map[string][]string
@@ -41,7 +44,7 @@ type RequestLog struct {
 	Duration        time.Duration // time the local app took to respond; for a WebSocket, its handshake
 	Total           time.Duration // until the response body was relayed too; zero until then and for a WebSocket
 
-	Done bool `json:"-"` // bodies relayed; a WebSocket stays not Done
+	Done bool // bodies relayed; a WebSocket stays not Done
 
 	RequestBodySize  int // full size before truncation
 	ResponseBodySize int
@@ -166,9 +169,12 @@ func dialAndRegister(wsURL string, headers http.Header) (*websocket.Conn, error)
 		if resp != nil && resp.StatusCode == http.StatusForbidden {
 			return nil, ErrDomainReserved
 		}
-		// The server names the problem, e.g. a host outside its -host domain,
-		// or a client too old for it.
-		if resp != nil && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUpgradeRequired) {
+		if resp != nil && resp.StatusCode == http.StatusUpgradeRequired {
+			reason, _ := io.ReadAll(resp.Body)
+			return nil, fmt.Errorf("%w: %s", ErrVersionMismatch, strings.TrimSpace(string(reason)))
+		}
+		// The server names the problem, e.g. a host outside its -host domain.
+		if resp != nil && resp.StatusCode == http.StatusBadRequest {
 			reason, _ := io.ReadAll(resp.Body)
 			return nil, fmt.Errorf("server rejected %s: %s", wsURL, strings.TrimSpace(string(reason)))
 		}
@@ -179,7 +185,7 @@ func dialAndRegister(wsURL string, headers http.Header) (*websocket.Conn, error)
 	// responses, losing their bodies.
 	if resp.Header.Get(common.ProtocolHeader) != common.ProtocolVersion {
 		conn.Close()
-		return nil, fmt.Errorf("server at %s does not match this client's version; use a client from the same release as the server", wsURL)
+		return nil, fmt.Errorf("%w: use a client from the same release as the server at %s", ErrVersionMismatch, wsURL)
 	}
 
 	if err := awaitRegistration(conn); err != nil {
@@ -208,9 +214,9 @@ func (c *Client) Reconnect() error {
 
 // ReconnectWithBackoff returns nil once reconnected. Otherwise it returns the
 // last dial error, which is shown in the status line between attempts. An auth
-// failure or a reserved domain is returned at once since retrying cannot fix
-// it; a taken domain is
-// retried, as the server holds a dropped connection until its heartbeat expires.
+// failure, a reserved domain or a server of another version is returned at once
+// since retrying cannot fix it; a taken domain is retried, as the server holds
+// a dropped connection until its heartbeat expires.
 func (c *Client) ReconnectWithBackoff(cancel <-chan struct{}) error {
 	deadline := time.Now().Add(common.ReconnectMaxElapsed)
 	delay := reconnectInitialDelay
@@ -242,7 +248,8 @@ func (c *Client) ReconnectWithBackoff(cancel <-chan struct{}) error {
 			return nil
 		}
 
-		if errors.Is(lastErr, ErrUnauthorized) || errors.Is(lastErr, ErrDomainReserved) || time.Now().After(deadline) {
+		if errors.Is(lastErr, ErrUnauthorized) || errors.Is(lastErr, ErrDomainReserved) ||
+			errors.Is(lastErr, ErrVersionMismatch) || time.Now().After(deadline) {
 			return lastErr
 		}
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -389,5 +390,14 @@ func TestRequestLine_StripsControlCharacters(t *testing.T) {
 		if want := "/zażółć/日本?a=\ufffd2J\ufffdb\ufffd  bad\ufffd[2J\ufffdthing"; !strings.Contains(got, want) {
 			t.Errorf("%s line = %q, want it to contain %q", name, got, want)
 		}
+	}
+}
+
+// The time so far, no status and no size: none of them is known yet.
+func TestRequestLine_Pending(t *testing.T) {
+	line := requestLine(RequestLog{Timestamp: time.Now().Add(-5 * time.Second), Method: "GET", URL: "/slow"}, 100)
+	line = ansiEscape.ReplaceAllString(line, "")
+	if !regexp.MustCompile(`GET     \.\.\.  5\.\ds +-  /slow$`).MatchString(line) {
+		t.Errorf("line = %q, want ... for the status, 5 s so far and no size", line)
 	}
 }

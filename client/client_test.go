@@ -617,6 +617,8 @@ func TestReconnectWithBackoff_GivesUpOnAuthFailure(t *testing.T) {
 		{http.StatusUnauthorized, ErrUnauthorized},
 		// An admin reserved the domain for someone else.
 		{http.StatusForbidden, ErrDomainReserved},
+		// The server was upgraded to another protocol version.
+		{http.StatusUpgradeRequired, ErrVersionMismatch},
 	} {
 		var dials int32
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

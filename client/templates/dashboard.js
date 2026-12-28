@@ -25,6 +25,7 @@ let lastDetailsPayload = '';
 let lastMessagesPayload = '';
 
 function getStatusClass(statusCode) {
+    if (!statusCode) return 'status-pending';
     if (statusCode < STATUS_BOUNDARIES.SUCCESS) return 'status-2xx';
     if (statusCode < STATUS_BOUNDARIES.REDIRECT) return 'status-3xx';
     if (statusCode < STATUS_BOUNDARIES.CLIENT_ERROR) return 'status-4xx';
@@ -63,13 +64,28 @@ function prettyJSON(text) {
     }
 }
 
+// Control characters that text does not hold, but nearly any image, archive or
+// compressed body does. Not a UTF-8 check: text may be in another charset, or
+// cut in the middle of a character.
+const BINARY = /[\x00-\x08\x0e-\x1a\x1c-\x1f]/;
+
+// The value of a header, or '' if there is none.
+function header(headers, name) {
+    return ((headers || {})[name] || [''])[0];
+}
+
 // incomplete: the body's end was never read, so size is not its full size.
-function formatBody(body, size, incomplete) {
+// encoding: the Content-Encoding body is still in, named if it is binary.
+function formatBody(body, size, incomplete, encoding) {
     if (!body && !size && !incomplete) {
         return '<span class="no-content">No body</span>';
     }
     // atob gives one character per byte; the byte count is what size compares with.
     const raw = atob(body || '');
+    if (BINARY.test(raw)) {
+        return '<span class="no-content">Binary body' + (encoding ? ' (' + escapeHtml(encoding) + ')' : '') +
+            ', ' + (incomplete ? 'over ' : '') + (size || raw.length).toLocaleString() + ' bytes</span>';
+    }
     const decoded = decodeUTF8(raw);
     let html = escapeHtml(prettyJSON(decoded));
     if (size > raw.length || incomplete) {
@@ -83,6 +99,22 @@ function formatBytes(n) {
     if (n < 1024) return n + ' B';
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
     return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function formatResponseBody(req) {
+    if (!req.Done && !req.ResponseBody) return '<span class="no-content">Not finished yet</span>';
+    if (!req.ResponseBodyDecoded) {
+        return formatBody(req.ResponseBody, req.ResponseBodySize, false, header(req.ResponseHeaders, 'Content-Encoding'));
+    }
+    return formatBody(req.ResponseBody, 0, req.ResponseBodyCut) +
+        '\n\n<span class="no-content">Decompressed from ' + req.ResponseBodySize.toLocaleString() +
+        ' bytes of ' + escapeHtml(req.ResponseBodyDecoded) + '</span>';
+}
+
+function formatRequestBody(req) {
+    if (!req.Done && !req.RequestBody) return '<span class="no-content">Shown once the request is finished</span>';
+    return formatBody(req.RequestBody, req.RequestBodySize, req.RequestBodyIncomplete,
+        header(req.RequestHeaders, 'Content-Encoding'));
 }
 
 // Duration arrives in nanoseconds, as Go encodes a time.Duration.
@@ -198,8 +230,8 @@ async function refreshMessages() {
 }
 
 function matchesFilter(req, query) {
-    const text = req.Method + ' ' + req.URL + ' ' + req.StatusCode +
-        ' ' + Math.floor(req.StatusCode / 100) + 'xx' + (req.Stream ? ' websocket' : '') +
+    const status = req.StatusCode ? req.StatusCode + ' ' + Math.floor(req.StatusCode / 100) + 'xx' : 'pending';
+    const text = req.Method + ' ' + req.URL + ' ' + status + (req.Stream ? ' websocket' : '') +
         (req.ReplayOf ? ' replay' : '') + (req.Error ? ' error' : '');
     return text.toLowerCase().includes(query);
 }
@@ -239,9 +271,9 @@ function renderRequestItem(req) {
         ' title="' + escapeHtml(req.URL) + '" onclick="selectRequest(this.dataset.id)">' +
         '<div class="request-path">' + escapeHtml(req.URL) + '</div>' +
         '<div class="request-meta">' +
-        '<span class="status ' + getStatusClass(req.StatusCode) + '">' + req.StatusCode + '</span>' +
+        '<span class="status ' + getStatusClass(req.StatusCode) + '">' + (req.StatusCode || 'pending') + '</span>' +
         '<span class="method">' + escapeHtml(req.Method) + '</span>' +
-        '<span class="duration" title="Time the local app took to respond / total time, including sending the response body">' + formatDurations(req) + '</span>' +
+        '<span class="duration" title="Time the local app took to respond / total time, including sending the response body">' + (req.StatusCode ? formatDurations(req) : '') + '</span>' +
         wsBadge +
         replayBadge +
         errorDot +
@@ -313,7 +345,8 @@ function renderDetails(inHistory) {
     const replayButton = document.getElementById('replayButton');
     const storedBody = req.RequestBody ? atob(req.RequestBody).length : 0;
     let replayBlocked = '';
-    if (req.Stream) replayBlocked = 'WebSocket handshakes cannot be replayed';
+    if (!req.Done && !req.Stream) replayBlocked = 'The request is still in progress';
+    else if (req.Stream) replayBlocked = 'WebSocket handshakes cannot be replayed';
     else if (req.RequestBodySize > storedBody || req.RequestBodyIncomplete) replayBlocked = 'Only the start of the body was stored';
     replayButton.disabled = Boolean(replayBlocked);
     replayButton.title = replayBlocked || 'Send this request to your local app again';
@@ -349,7 +382,7 @@ function renderDetails(inHistory) {
     document.getElementById('queryParams').innerHTML = formatRows(query);
 
     // Shown next to the raw body, which webhook signatures are computed over.
-    const contentType = ((req.RequestHeaders || {})['Content-Type'] || [''])[0];
+    const contentType = header(req.RequestHeaders, 'Content-Type');
     const isForm = !isStream && Boolean(req.RequestBody) &&
         contentType.split(';')[0].trim().toLowerCase() === 'application/x-www-form-urlencoded';
     document.getElementById('formDataSection').classList.toggle('hidden', !isForm);
@@ -364,8 +397,8 @@ function renderDetails(inHistory) {
 
     document.getElementById('requestHeaders').innerHTML = formatHeaders(req.RequestHeaders);
     document.getElementById('responseHeaders').innerHTML = formatHeaders(req.ResponseHeaders);
-    document.getElementById('requestBody').innerHTML = formatBody(req.RequestBody, req.RequestBodySize, req.RequestBodyIncomplete);
-    document.getElementById('responseBody').innerHTML = formatBody(req.ResponseBody, req.ResponseBodySize);
+    document.getElementById('requestBody').innerHTML = formatRequestBody(req);
+    document.getElementById('responseBody').innerHTML = formatResponseBody(req);
 
     document.getElementById('detailsPanel').classList.add('visible');
     document.getElementById('detailsEmpty').classList.add('hidden');

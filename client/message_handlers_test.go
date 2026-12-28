@@ -249,7 +249,7 @@ func TestHandleHTTPRequestTimesHeadersAndBodyApart(t *testing.T) {
 	}()
 
 	var atHeaders RequestLog
-	for deadline := time.Now().Add(2 * time.Second); atHeaders.UUID == ""; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(2 * time.Second); atHeaders.StatusCode == 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			close(sendBody)
 			t.Fatal("request not listed once its headers were in")
@@ -672,5 +672,64 @@ func TestReplayRefusesPartOfBody(t *testing.T) {
 				t.Errorf("Replay() error = %v, want errReplayTruncated", err)
 			}
 		})
+	}
+}
+
+// A request the app is stuck on, say at a breakpoint, is listed while it waits.
+func TestPendingRequestIsListed(t *testing.T) {
+	reached, answer := make(chan struct{}), make(chan struct{})
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(reached)
+		<-answer
+	}))
+	defer app.Close()
+
+	client, _, wsServer, serverConn := newTestClient(t, app.URL)
+	defer wsServer.Close()
+	defer client.Conn.Close()
+	defer serverConn.Close()
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		runHTTPRequest(t, client, &common.Message{
+			UUID: "u1", Method: "GET", URL: "/slow",
+			Headers: map[string][]string{"Host": {"test.example.com"}},
+		})
+	}()
+
+	<-reached
+	log, ok := client.history.Get("u1")
+	_, replayErr := client.Replay("u1")
+	close(answer)
+	<-finished
+
+	if !ok || log.StatusCode != 0 || log.Done || log.URL != "/slow" || log.RequestHeaders == nil {
+		t.Errorf("while waiting: %+v (listed %v), want the request with no status", log, ok)
+	}
+	if !errors.Is(replayErr, errReplayInProgress) {
+		t.Errorf("Replay() error = %v, want errReplayInProgress", replayErr)
+	}
+	log, _ = client.history.Get("u1")
+	if log.StatusCode != http.StatusOK || !log.Done || client.history.Total() != 1 {
+		t.Errorf("finished: %+v, total %d, want the same entry done with 200", log, client.history.Total())
+	}
+}
+
+// A response the tunnel dropped before must not leave its request pending.
+func TestLostTunnelFinishesPendingRequest(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer app.Close()
+	client, _, wsServer, serverConn := newTestClient(t, app.URL)
+	defer wsServer.Close()
+	defer serverConn.Close()
+	client.Conn.Close()
+
+	runHTTPRequest(t, client, &common.Message{
+		UUID: "u1", Method: "GET", URL: "/",
+		Headers: map[string][]string{"Host": {"test.example.com"}},
+	})
+	if log, _ := client.history.Get("u1"); !log.Done || log.StatusCode == 0 || log.Error == "" {
+		t.Errorf("entry = %+v, want it done, with an error", log)
 	}
 }

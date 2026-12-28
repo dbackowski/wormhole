@@ -1,7 +1,11 @@
 package client
 
 import (
+	"bytes"
+	"compress/gzip"
+	"compress/zlib"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net"
@@ -463,5 +467,67 @@ func TestReplay(t *testing.T) {
 	var m common.Message
 	if err := serverConn.ReadJSON(&m); err == nil {
 		t.Errorf("server got %+v from a replay", m)
+	}
+}
+
+// Compressed responses are shown decompressed, also when only their head is
+// stored, and the history keeps them as sent.
+func TestHandleRequest_DecompressesResponse(t *testing.T) {
+	zip := func(newWriter func(io.Writer) io.WriteCloser, data []byte) []byte {
+		var b bytes.Buffer
+		w := newWriter(&b)
+		w.Write(data) //nolint:errcheck
+		w.Close()
+		return b.Bytes()
+	}
+	gz := func(w io.Writer) io.WriteCloser { return gzip.NewWriter(w) }
+	zl := func(w io.Writer) io.WriteCloser { return zlib.NewWriter(w) }
+	text := []byte(strings.Repeat(`{"hello":"world"} `, 100))
+	bomb := make([]byte, 5*maxDecodedBody)
+	noise := make([]byte, 10000)
+	rand.Read(noise) //nolint:errcheck
+
+	for name, tc := range map[string]struct {
+		encoding string
+		stored   []byte
+		want     []byte
+		decoded  bool
+		cut      bool
+	}{
+		"gzip":           {"gzip", zip(gz, text), text, true, false},
+		"deflate":        {"deflate", zip(zl, text), text, true, false},
+		"cut":            {"gzip", zip(gz, noise)[:5000], nil, true, true},
+		"bomb":           {"gzip", zip(gz, bomb), bomb[:maxDecodedBody], true, true},
+		"mislabelled":    {"gzip", text, text, false, false},
+		"brotli":         {"br", noise, noise, false, false},
+		"not compressed": {"", text, text, false, false},
+		"empty":          {"gzip", nil, nil, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			history := NewRequestHistory(1)
+			history.Add(RequestLog{UUID: "a", ResponseBody: tc.stored, ResponseHeaders: map[string][]string{"Content-Encoding": {tc.encoding}}})
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodGet, "/api/requests/a", nil)
+			r.Host = "localhost"
+			NewWebUI(&Client{history: history}, 0).server.Handler.ServeHTTP(w, r)
+
+			var got requestDetails
+			if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if (got.ResponseBodyDecoded != "") != tc.decoded || got.ResponseBodyCut != tc.cut {
+				t.Errorf("decoded %q, cut %v; want %v, %v", got.ResponseBodyDecoded, got.ResponseBodyCut, tc.decoded, tc.cut)
+			}
+			if name == "cut" {
+				if len(got.ResponseBody) == 0 || !bytes.HasPrefix(noise, got.ResponseBody) {
+					t.Errorf("body of %d bytes is not the start of the original", len(got.ResponseBody))
+				}
+			} else if !bytes.Equal(got.ResponseBody, tc.want) {
+				t.Errorf("body = %d bytes, want %d", len(got.ResponseBody), len(tc.want))
+			}
+			if log, _ := history.Get("a"); !bytes.Equal(log.ResponseBody, tc.stored) {
+				t.Error("the stored body changed")
+			}
+		})
 	}
 }

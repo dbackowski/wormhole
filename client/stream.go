@@ -27,6 +27,7 @@ func (c *Client) handleUpgradeRequest(msg *common.Message, stream *common.Stream
 	defer c.streams.Abort(msg.UUID)
 
 	start := time.Now()
+	c.recordRequest(msg, "")
 	httpResp, err := c.proxy.Upgrade(msg)
 	if err != nil {
 		c.relayError(msg, nil, err, start)
@@ -47,27 +48,30 @@ func (c *Client) handleUpgradeRequest(msg *common.Message, stream *common.Stream
 		return
 	}
 
+	c.recordResponse(msg.UUID, httpResp.StatusCode, httpResp.Header, nil, StreamInfo{Open: true}, duration)
+
 	// Sent as is: the browser needs Upgrade, Connection and the
 	// Sec-WebSocket-* headers that a plain response would drop as hop-by-hop.
-	if err := c.safeWriteJSON(&common.Message{
+	err = c.safeWriteJSON(&common.Message{
 		Type:    common.MessageTypeHTTPResponse,
 		UUID:    msg.UUID,
 		Status:  httpResp.StatusCode,
 		Headers: httpResp.Header,
-	}); err != nil {
+	})
+	if err != nil {
 		conn.Close()
-		return
+	} else {
+		c.streams.Pipe(msg.UUID, stream, &tapConn{
+			ReadWriteCloser: conn,
+			onRead:          c.streamRecorder(msg.UUID, true),
+			onWrite:         c.streamRecorder(msg.UUID, false),
+		})
 	}
-	c.recordRequest(msg, httpResp.StatusCode, httpResp.Header, nil, StreamInfo{Open: true}, duration)
-
-	tapped := &tapConn{
-		ReadWriteCloser: conn,
-		onRead:          c.streamRecorder(msg.UUID, true),
-		onWrite:         c.streamRecorder(msg.UUID, false),
-	}
-	c.streams.Pipe(msg.UUID, stream, tapped)
 
 	c.history.Update(msg.UUID, func(log *RequestLog) {
+		if err != nil {
+			log.Error = errNotSent.Error()
+		}
 		log.Stream.Open = false
 		log.Stream.ClosedAt = time.Now()
 	})

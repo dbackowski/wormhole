@@ -52,6 +52,7 @@ func (c *Client) handleHTTPRequest(msg *common.Message, st *common.Stream) {
 	}()
 
 	start := time.Now()
+	c.recordRequest(msg, "")
 	reqBody := &bodyCapture{src: st}
 	resp, err := c.proxy.Forward(ctx, msg, reqBody)
 	if err != nil {
@@ -62,22 +63,23 @@ func (c *Client) handleHTTPRequest(msg *common.Message, st *common.Stream) {
 }
 
 // relayResponse sends resp to the server, its body streamed on st, and
-// records it: listed once its headers are out, so a long response shows while
-// it runs, and completed when its body is.
+// records it: its headers now, so a long response shows while it runs, and its
+// body once relayed.
 func (c *Client) relayResponse(msg *common.Message, st *common.Stream, resp *http.Response, reqBody *bodyCapture, start time.Time) {
 	defer resp.Body.Close()
 
+	c.recordResponse(msg.UUID, resp.StatusCode, resp.Header, nil, StreamInfo{}, time.Since(start))
+	respBody := &bodyCapture{}
 	if err := c.safeWriteJSON(&common.Message{
 		Type:    common.MessageTypeHTTPResponse,
 		UUID:    msg.UUID,
 		Status:  resp.StatusCode,
 		Headers: resp.Header,
 	}); err != nil {
+		c.finishRecord(msg.UUID, reqBody, respBody, errNotSent, time.Since(start))
 		return
 	}
-	c.recordRequest(msg, resp.StatusCode, resp.Header, nil, StreamInfo{}, time.Since(start))
 
-	respBody := &bodyCapture{}
 	err := st.Send(io.TeeReader(resp.Body, respBody))
 	if errors.Is(err, common.ErrStreamReset) {
 		err = errors.New("browser closed the connection")
@@ -87,13 +89,16 @@ func (c *Client) relayResponse(msg *common.Message, st *common.Stream, resp *htt
 	c.finishRecord(msg.UUID, reqBody, respBody, err, time.Since(start))
 }
 
+// errNotSent is recorded for a response the tunnel dropped before.
+var errNotSent = errors.New("connection to the server lost before the response was sent")
+
 // relayError answers a request the local app could not take with 502.
 func (c *Client) relayError(msg *common.Message, reqBody *bodyCapture, err error, start time.Time) {
 	duration := time.Since(start)
 	// Before the response, which makes the server drop the rest of the body.
 	reqBody.readRest(msg.Headers)
 	c.sendWholeResponse(msg.UUID, http.StatusBadGateway) //nolint:errcheck // nowhere to report it, see HandleConnection
-	c.recordRequest(msg, http.StatusBadGateway, nil, err, StreamInfo{}, duration)
+	c.recordResponse(msg.UUID, http.StatusBadGateway, nil, err, StreamInfo{}, duration)
 
 	respBody := &bodyCapture{}
 	respBody.Write([]byte(http.StatusText(http.StatusBadGateway))) //nolint:errcheck
@@ -118,25 +123,33 @@ func (c *Client) sendWholeResponse(uuid string, status int) error {
 	return nil
 }
 
-func (c *Client) recordRequest(msg *common.Message, status int, headers http.Header, err error, stream StreamInfo, duration time.Duration) {
-	errText := ""
-	if err != nil {
-		errText = err.Error()
-	}
-
+// recordRequest lists a request before the local app sees it, so that one the
+// app is slow to answer, or stuck on, shows meanwhile. Every request recorded
+// must get a recordResponse, or it stays pending.
+func (c *Client) recordRequest(msg *common.Message, replayOf string) {
 	c.history.Add(RequestLog{
-		UUID:            msg.UUID,
-		Timestamp:       time.Now(),
-		Method:          msg.Method,
-		URL:             msg.URL,
-		StatusCode:      status,
-		RequestHeaders:  msg.Headers,
-		ResponseHeaders: headers,
-		Error:           errText,
-		Duration:        duration,
-		Stream:          stream,
+		UUID:           msg.UUID,
+		Timestamp:      time.Now(),
+		Method:         msg.Method,
+		URL:            msg.URL,
+		RequestHeaders: msg.Headers,
+		ReplayOf:       replayOf,
 	})
+	c.requestRedraw()
+}
 
+// recordResponse adds the response headers, or the reason there are none, to a
+// recorded request.
+func (c *Client) recordResponse(uuid string, status int, headers http.Header, err error, stream StreamInfo, duration time.Duration) {
+	c.history.Update(uuid, func(log *RequestLog) {
+		log.StatusCode = status
+		log.ResponseHeaders = headers
+		log.Duration = duration
+		log.Stream = stream
+		if err != nil {
+			log.Error = err.Error()
+		}
+	})
 	c.requestRedraw()
 }
 
@@ -194,6 +207,7 @@ func (c *Client) Replay(id string) (string, error) {
 		Headers: orig.RequestHeaders,
 	}
 	start := time.Now()
+	c.recordRequest(msg, id)
 	reqBody := &bodyCapture{src: bytes.NewReader(orig.RequestBody)}
 	// Not the dashboard's request context: the body is read after the handler
 	// has returned.
@@ -207,8 +221,7 @@ func (c *Client) Replay(id string) (string, error) {
 	if err == nil {
 		status, headers = resp.StatusCode, resp.Header
 	}
-	c.recordRequest(msg, status, headers, err, StreamInfo{}, duration)
-	c.history.Update(msg.UUID, func(log *RequestLog) { log.ReplayOf = id })
+	c.recordResponse(msg.UUID, status, headers, err, StreamInfo{}, duration)
 
 	respBody := &bodyCapture{}
 	if err != nil {

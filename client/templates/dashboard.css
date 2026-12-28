@@ -150,6 +150,7 @@ body {
 .time { color: var(--color-text-light); margin-left: auto; }
 
 .status { font-family: var(--font-mono); font-weight: 500; }
+.status-pending { color: var(--color-text-light); }
 .status-2xx { color: var(--color-success); }
 .status-3xx { color: var(--color-redirect); }
 .status-4xx { color: var(--color-client-error); }

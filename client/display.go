@@ -267,9 +267,16 @@ func requestLine(rl RequestLog, cols int) string {
 	url := truncate(printable(rl.URL), max(room-noteWidth, room/2))
 	note = truncate(note, room-2-len([]rune(url)))
 
+	// Not answered yet: how long the app has taken so far.
+	status, duration := colorStatus(rl.StatusCode), rl.Duration
+	pending := rl.StatusCode == 0
+	if pending {
+		status, duration = ansiDim+"..."+ansiReset, time.Since(rl.Timestamp)
+	}
+
 	// A WebSocket has no response body, and its traffic is in the Web UI.
 	size := "-"
-	if rl.Stream == (StreamInfo{}) {
+	if rl.Stream == (StreamInfo{}) && !pending {
 		size = formatBytes(rl.ResponseBodySize)
 	}
 
@@ -282,8 +289,8 @@ func requestLine(rl RequestLog, cols int) string {
 
 	line := fmt.Sprintf("  %s%s%s  %-7s %s %s%5s%-6s %6s%s  %s",
 		ansiDim, rl.Timestamp.Format(time.TimeOnly), ansiReset,
-		rl.Method, colorStatus(rl.StatusCode),
-		ansiDim, formatDuration(rl.Duration), total, size, ansiReset, url)
+		rl.Method, status,
+		ansiDim, formatDuration(duration), total, size, ansiReset, url)
 	if note != "" {
 		line += "  " + noteColor + note + ansiReset
 	}
