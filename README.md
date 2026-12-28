@@ -20,7 +20,7 @@ Wormhole creates a tunnel between your local development server and the internet
 
 ## Quick Start
 
-This needs Go 1.26 or later, and runs a server on your own machine.
+This needs Go 1.26.12 or later, and runs a server on your own machine.
 
 ### 1. Start the server
 ```bash
@@ -119,7 +119,7 @@ go run cmd/server/main.go -port=8080
 
 **Environment variables:**
 - `WORMHOLE_HOST`: Same as `-host`; the flag takes precedence
-- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: Enable Google login, see [Authentication](#authentication). Read from the environment only, to keep the secret off the command line
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: Enable Google login, see [Setting up Google login](docs/authentication.md#setting-up-google-login). Read from the environment only, to keep the secret off the command line
 
 ### Client Options
 ```bash
@@ -160,13 +160,13 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=mysubdomain -loc
 When the client is running, a dashboard is available at `http://localhost:4040` where you can:
 
 - See the active tunnel URL
-- View recent requests with method, path, status code, duration (how long your local app took to respond, plus the total when sending the body took at least a second longer, as in `58 ms / 6.3 s`; the terminal view shows the same), and timestamp
-- Inspect request/response headers and bodies
+- View requests as they arrive, `pending` until your local app responds, with method, path, status code, duration (how long your local app took to respond, plus the total when sending the body took at least a second longer, as in `58 ms / 6.3 s`; the terminal view shows the same), and timestamp
+- Inspect request/response headers and bodies. Response bodies compressed with gzip or deflate are shown decompressed; other binary ones, such as Brotli or images, only by their size
 - See query parameters and form-encoded request bodies (`application/x-www-form-urlencoded`) decoded as name/value pairs, with the raw body still shown
 - For WebSockets: see whether each socket is open, the bytes and message counts in each direction, and its recent messages (text, JSON, binary as hex, close codes)
 - Send a request to your local app again with the **Replay** button, say a webhook you are debugging, without triggering it at its source. It also works for a request that came while your app was down. The replay goes straight from the client to your app, never through the server, and shows in the list as a new request marked `replay`. Requests whose body was not stored whole (it is over 64 KB, or your app answered without reading all of it) and WebSocket handshakes cannot be replayed. Webhook signatures that cover a timestamp, like Stripe's, fail verification once the event is older than the sender's tolerance (5 minutes for Stripe)
 - Copy a request as a `curl` command with **Copy as curl**, to edit it, script it, or run it while watching your app. The command targets your local app with the request's original headers, `Host` and `X-Forwarded-*` included, so your app gets what it got the first time. It carries any cookies, tokens and signatures the request had, so check it before pasting it somewhere public. Requests with a binary body or one not stored whole, and WebSocket handshakes, cannot be copied
-- Filter the list by method, path or status as you type; `4xx` or `5xx` matches a status class, and `websocket`, `replay` and `error` (forwarding failed) match those requests
+- Filter the list by method, path or status as you type; `4xx` or `5xx` matches a status class, and `pending`, `websocket`, `replay` and `error` (forwarding failed) match those requests
 - Freeze the list with the **Pause** button when requests arrive faster than you can click them; **Resume** catches up
 - Keep reading a selected request under busy traffic: its details stay open after it has left the history
 - Clear the request history with the **Clear** button (also clears the terminal view)
@@ -180,59 +180,11 @@ go run cmd/client/main.go -server=http://localhost:8080 -domain=myapp -local=htt
 
 ## Authentication
 
-When `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, clients must log in with Google, and only emails on the server's allowlist get in. Without them, login is disabled and any client can connect, which suits local development. A server with `-host` set refuses to start without them unless you pass `-no-login`: an open server on a public domain is soon found and used to host phishing pages under your name.
+With `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set on the server, clients log in with Google, and only emails on the allowlist you manage at `/admin` get in. Without them any client can connect, which suits local development; a server with `-host` refuses to start that way unless you pass `-no-login`.
 
-### Setting up Google login
+The first time you run the client against a server with login enabled, it opens your browser to log in and saves its token to `~/.wormhole/config`. Scripts and CI pass a token in `WORMHOLE_AUTH_TOKEN` instead.
 
-1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an OAuth client of type **Web application** with the redirect URI `https://yourdomain.com/auth/callback` (for local testing also `http://localhost:8080/auth/callback`). Publish the consent screen; the `openid` and `email` scopes need no verification.
-2. Start the server with the client ID and secret in the environment (see [Docker](#docker) and [Fly.io](#flyio)).
-3. On first start the database has no admin, and the server logs a one-time setup link:
-   ```
-   level=WARN msg="No admin yet. Open this link and log in with Google to become the admin" url="https://yourdomain.com/admin/setup?code=..."
-   ```
-   Open it and log in with Google: that account becomes the admin. A restart before then logs a new link, and the old one stops working.
-4. Manage the allowlist at `https://yourdomain.com/admin`: add or remove emails and make other users admins. There is always at least one admin. Admins are on the allowlist too.
-
-The admin page also shows the server's state: active tunnels with their owner, client IP and request counts, open WebSockets, who is online, and requests and errors since the server started. A client that loses its connection and reconnects keeps its tunnel's connect time and request count, and the page shows how many times it reconnected. These numbers live in memory, so a restart or deploy resets them.
-
-![Admin dashboard with active tunnels and users](docs/admin.png)
-
-Removing a user revokes their client tokens and closes their open tunnels at once. Their client's reconnect is then refused, and it exits.
-
-The **Client tokens** section lists every token in use, one per client login, with when it was issued and last used. **Revoke** one, say of a lost laptop, to shut that machine out without removing its user, who would lose their reserved domains with it. Revoking closes the user's tunnels; those on their other machines reconnect with their own tokens.
-
-### Reserved domains
-
-By default anyone on the allowlist can use any free subdomain. In the admin page's **Reserved domains** section you can reserve one for a user, say `damian` for `damian@example.com`: from then on only that user can open a tunnel on `damian.yourdomain.com`. Anyone else is refused with `403`, and their client exits with:
-
-```
-Domain "damian" is reserved for another user. Please choose another one with -domain.
-```
-
-Reserving a domain that someone else is using closes their tunnel at once. Admins are bound by reservations too; to hand a domain to someone else, release it and reserve it again. Removing a user releases their domains.
-
-### Logging in from the client
-
-The first time you run the client against a server with login enabled, it opens your browser to log in with Google:
-
-```
-$ wormhole -domain=myapp -local=http://localhost:3000
-Log in to wormhole.tools in your browser. If it does not open, visit:
-
-  https://wormhole.tools/cli/login?...
-
-Logged in as you@gmail.com.
-```
-
-If your email is on the allowlist, the client saves its token to `~/.wormhole/config` (as `AUTH_TOKEN@https://wormhole.tools=...`, readable only by you) and connects. Later runs use the saved token. When the server rejects it, for example after an admin removed you and added you back, the client logs in again.
-
-Each login gets its own token, so logging in on a second machine does not log out the first. A token unused for 30 days expires, and the client then logs in again; a tunnel that stays connected counts as use. Deleting the server's `AUTH_TOKEN@...` line logs this machine out, but the token stays valid on the server until it expires: if it may have leaked, ask an admin to revoke it.
-
-The config file holds one token per server, and the client sends a token only to the server that issued it, over the same scheme (`http` or `https`). It warns before sending one over plain `http` to another machine, where anyone on the network path can read it. A token given with `-auth-token` or `WORMHOLE_AUTH_TOKEN` goes to whatever `-server` you pass.
-
-Clients up to `v1.0.10` saved a single `AUTH_TOKEN=...` line that does not name its server. It is no longer used, and the next login removes it: log in again or, on a machine without a browser, rename it to `AUTH_TOKEN@https://yourdomain.com=...` for the server it came from.
-
-The browser is sent back to a temporary listener on `127.0.0.1`, so it must run on the same machine as the client. On a machine you reach over SSH, log in on your own computer and copy `~/.wormhole/config` over, or pass the token in `WORMHOLE_AUTH_TOKEN`.
+See [docs/authentication.md](docs/authentication.md) for setting up Google login, managing users, tokens and reserved domains, and logging in on a machine without a browser.
 
 ## How it works
 
@@ -276,94 +228,13 @@ Statuses the server returns for tunneled requests, rather than passing through f
 
 ## Self-Hosting
 
-To run your own Wormhole server, you need:
-
-1. **Wildcard DNS** - Point `*.yourdomain.com` to your server so that subdomain-based routing works
-2. **TLS termination** - Wormhole does not handle TLS natively. Use a reverse proxy like Caddy or nginx to terminate TLS. It needs a certificate for `*.yourdomain.com` as well as `yourdomain.com`, and Let's Encrypt issues wildcard certificates only through a DNS challenge, so the proxy needs API access to your DNS provider
-3. **Run the server** with `-host` set to your public hostname (see [Server Options](#server-options)) and Google login set up (see [Authentication](#setting-up-google-login)):
-   ```bash
-   GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ./wormhole-server -port=8080 -host=yourdomain.com
-   ```
-
-For example with Caddy and Cloudflare DNS. The DNS challenge needs a Caddy built with its DNS module: `xcaddy build --with github.com/caddy-dns/cloudflare`.
-
-```
-yourdomain.com, *.yourdomain.com {
-	tls {
-		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
-	}
-	reverse_proxy localhost:8080 {
-		# Pass streamed responses, such as Server-Sent Events, on at once.
-		flush_interval -1
-	}
-}
-```
-
-Caddy forwards WebSockets and sets `X-Forwarded-For`, `-Proto` and `-Host` itself. nginx needs more of it spelled out: the original `Host` (the server routes on it), the WebSocket headers, no buffering (by default nginx holds whole bodies, which delays streamed responses and uploads) and no body size cap:
-
-```nginx
-map $http_upgrade $connection_upgrade {
-	default upgrade;
-	''      close;
-}
-
-server {
-	listen 443 ssl;
-	server_name yourdomain.com *.yourdomain.com;
-	# ssl_certificate and ssl_certificate_key: a certificate covering both names
-
-	location / {
-		proxy_pass http://127.0.0.1:8080;
-		proxy_http_version 1.1;
-		proxy_set_header Host $host;
-		proxy_set_header Upgrade $http_upgrade;
-		proxy_set_header Connection $connection_upgrade;
-		proxy_set_header X-Forwarded-For $remote_addr;
-		proxy_set_header X-Forwarded-Proto $scheme;
-		proxy_buffering off;
-		proxy_request_buffering off;
-		client_max_body_size 0;
-		# Idle event streams and WebSockets would otherwise be cut after 60 s.
-		proxy_read_timeout 1h;
-	}
-}
-```
-
-> **Shared servers and cookies:** All tunnels on your server are subdomains of one domain, so unless that domain is on the [Public Suffix List](https://publicsuffix.org/), browsers treat them as one site. Any tunnel can then set cookies (via `Set-Cookie` or JavaScript) that every other tunnel receives, enabling session fixation and CSRF-token overwrites, and `SameSite` does not separate them. This does not matter if only you or your team use the server. If untrusted users share it, [submit your domain to the list](https://github.com/publicsuffix/list/wiki/Guidelines) (private section).
-
-> **Forwarded headers behind TLS termination:** The server adds `X-Forwarded-Proto` to each tunneled request. Because TLS is terminated by your reverse proxy, an inbound `X-Forwarded-Proto` (set by Caddy/nginx) is always honored; when absent, the value defaults to `https` if `-host` is set and `http` otherwise. `X-Forwarded-For` appends the incoming peer to any existing chain, so configure your proxy to forward the real client IP.
-
-### Docker
+A server of your own needs wildcard DNS for `*.yourdomain.com`, a reverse proxy or platform that terminates TLS with a wildcard certificate, and Google login:
 
 ```bash
-docker build -t wormhole .
-docker run -p 8080:8080 -v wormhole-data:/data -e WORMHOLE_HOST=yourdomain.com \
-  -e GOOGLE_CLIENT_ID=... -e GOOGLE_CLIENT_SECRET=... wormhole
+GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ./wormhole-server -port=8080 -host=yourdomain.com
 ```
 
-### Fly.io
-
-The repository includes a `fly.toml` for deployment to Fly.io. It is the configuration of `wormhole.tools`, so first change `app` to a name of your own and `WORMHOLE_HOST` to your domain. Then:
-
-```bash
-fly apps create your-app-name
-fly volumes create wormhole_data --region fra --size 1   # same region as primary_region
-fly secrets set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
-fly deploy
-```
-
-The database is SQLite on that volume, so the app must run on a single machine.
-
-Fly terminates TLS, but it needs a certificate for each name the server answers on:
-
-```bash
-fly certs add yourdomain.com
-fly certs add "*.yourdomain.com"
-```
-
-Point `yourdomain.com` and `*.yourdomain.com` at the addresses `fly ips list` shows. The wildcard certificate is validated through DNS: add the `_acme-challenge` record that `fly certs show "*.yourdomain.com"` lists. Once deployed, `fly logs` shows the one-time admin setup link (see [Authentication](#setting-up-google-login)).
-
-For automatic deploys on push to main, set `FLY_API_TOKEN` as a GitHub secret.
+See [docs/self-hosting.md](docs/self-hosting.md) for Caddy, nginx, Docker and Fly.io configurations, and for backing up the database.
 
 ## Limitations
 
@@ -378,11 +249,11 @@ For automatic deploys on push to main, set `FLY_API_TOKEN` as a GitHub secret.
 - **64 concurrent requests per tunnel** - Beyond that the tunnel returns `503 Service Unavailable` until a slot frees up. A request holds its slot until its response body has been sent, so each open Server-Sent Events connection takes one. Requests reach your local app as soon as their headers arrive, so a burst opens as many connections to it at once; a server with a tiny connection queue (Python's `http.server` queues 5) may refuse some
 - **Request history keeps the last 500 requests** - Older ones drop out of the terminal view and the Web UI. Each stored body is cut to its first 64 KB; the Web UI says when one was truncated. Your app always receives the full body
 - **Redirects are passed through unchanged** - The client neither follows redirects from your local server nor rewrites their `Location`. Your app receives the tunnel's `Host`, so redirects built from it stay on the tunnel, but one hard-coded to `http://localhost:3000` takes the browser off it. Behind https, an app that ignores `X-Forwarded-Proto` builds `http://` URLs. Use relative redirects, or build absolute URLs from `Host` and `X-Forwarded-Proto`
-- **Reconnect is time-limited** - If the connection drops, the client retries with exponential backoff (500 ms up to 30 s) for 5 minutes, then exits with status 1, so a supervisor such as systemd `Restart=on-failure` can restart it. If the server rejects the token (say an admin removed you), the client stops retrying immediately; run it again to log in. It also stops at once if an admin reserved its domain for another user; run it again with another `-domain`. Requests in flight when the connection drops fail with `502 Bad Gateway`, or are cut off if their response had started
+- **Reconnect is time-limited** - If the connection drops, the client retries with exponential backoff (500 ms up to 30 s) for 5 minutes, then exits with status 1, so a supervisor such as systemd `Restart=on-failure` can restart it. If the server rejects the token (say an admin removed you), the client stops retrying immediately; run it again to log in. It also stops at once if an admin reserved its domain for another user; run it again with another `-domain`. And it stops at once if the server was upgraded to a version it does not match: upgrade the client. Requests in flight when the connection drops fail with `502 Bad Gateway`, or are cut off if their response had started
 
 ## Requirements
 
-- Go 1.26 or later, to build from source or use `go run`. The pre-built binaries need nothing else
+- Go 1.26.12 or later, to build from source or use `go run`; an older Go from 1.21 on downloads it by itself. The pre-built binaries need nothing else
 - A client and server from the same release. Client and server check each other's protocol version when the client connects: since bodies are streamed, the server refuses clients up to `v1.0.9` with `426 Upgrade Required`, and a current client refuses a server up to `v1.0.9`. Upgrade both together
 - Available port for the server (default: 8080)
 - Local development server to tunnel

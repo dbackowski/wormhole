@@ -171,8 +171,9 @@ func (s *Server) setupAuth(cfg *Config) error {
 		if s.host != "" {
 			link = "https://" + s.host + link
 		} else {
-			// localhost, not 127.0.0.1: Google only accepts the redirect URI the
-			// README has you register, and the server builds it from the Host.
+			// localhost, not 127.0.0.1: Google only accepts the redirect URI that
+			// docs/authentication.md has you register, and the server builds it
+			// from the Host.
 			link = fmt.Sprintf("http://localhost:%d%s", cfg.Port, link)
 		}
 		s.Logger.Warn("No admin yet. Open this link and log in with Google to become the admin", "url", link)
