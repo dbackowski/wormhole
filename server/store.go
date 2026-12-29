@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -49,10 +48,13 @@ type User struct {
 }
 
 func OpenStore(path string) (*Store, error) {
-	// SQLite reports a missing directory as "out of memory (14)".
-	if _, err := os.Stat(filepath.Dir(path)); err != nil {
-		return nil, fmt.Errorf("opening database %s: %w", path, err)
+	// SQLite would create the file readable by every local user, and it lists
+	// users' emails. It also reports a missing directory as "out of memory (14)".
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("opening database: %w", err)
 	}
+	f.Close()
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err

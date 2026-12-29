@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -474,4 +476,21 @@ func TestAdminPromoteAndReleaseDomain(t *testing.T) {
 	post("/admin/domains", url.Values{"action": {"reserve"}, "domain": {"app"}, "email": {"boss@example.com"}})
 	post("/admin/domains", url.Values{"action": {"release"}, "domain": {" App "}})
 	post("/admin/domains", url.Values{"action": {"reserve"}, "domain": {"app"}, "email": {"dev@example.com"}})
+}
+
+func TestOpenStore_FileIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wormhole.db")
+	st, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("database mode = %v, want 0600", got)
+	}
 }
