@@ -24,10 +24,15 @@ This needs Go 1.26.12 or later, and runs a server on your own machine.
 
 ### 1. Start the server
 ```bash
+git clone https://github.com/dbackowski/wormhole.git
+cd wormhole
 go run cmd/server/main.go
 ```
 
 ### 2. Connect your local app
+
+In another terminal, in the same `wormhole` folder:
+
 ```bash
 go run cmd/client/main.go -server=http://localhost:8080 -domain=myapp -local=http://localhost:3000
 ```
