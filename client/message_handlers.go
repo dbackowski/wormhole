@@ -304,9 +304,13 @@ func (b *bodyCapture) get() ([]byte, int) {
 }
 
 func (c *Client) setupMessageHandlers() {
-	c.requestSem = make(chan struct{}, common.MaxConcurrentRequests)
+	// Twice what the server allows: it frees a slot as soon as it has the whole
+	// response, and may send the next request before the old one is cleaned up
+	// here. With equal limits that request would get a 503.
+	const maxRequests = 2 * common.MaxConcurrentRequests
+	c.requestSem = make(chan struct{}, maxRequests)
 	c.streams = common.NewStreams(common.MaxStreamsPerTunnel)
-	c.bodies = common.NewStreams(common.MaxConcurrentRequests)
+	c.bodies = common.NewStreams(maxRequests)
 	c.handlers = common.StreamHandlers(c.bodies, c.streams)
 	maps.Copy(c.handlers, common.Handlers{
 		common.MessageTypeHTTPRequest:    c.dispatchHTTPRequest,

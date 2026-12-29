@@ -406,6 +406,38 @@ func TestDispatchHTTPRequestSheds503WhenSaturated(t *testing.T) {
 	}
 }
 
+// The server frees a request's slot before the client does, so a full set of
+// new requests can arrive while the old ones are still being cleaned up.
+func TestDispatchHTTPRequestAcceptsNextWhileOldOnesFinish(t *testing.T) {
+	release := make(chan struct{})
+	app := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer app.Close()
+	defer close(release)
+
+	client, _, wsServer, serverConn := newTestClient(t, app.URL)
+	defer wsServer.Close()
+	defer client.Conn.Close()
+	defer serverConn.Close()
+
+	for i := range 2 * common.MaxConcurrentRequests {
+		msg := &common.Message{
+			Type:    common.MessageTypeHTTPRequest,
+			UUID:    fmt.Sprintf("request-%d", i),
+			Method:  "GET",
+			URL:     "/",
+			Headers: map[string][]string{"Host": {"test.example.com"}},
+		}
+		if err := client.dispatchHTTPRequest(msg); err != nil {
+			t.Fatalf("request %d: dispatchHTTPRequest() error = %v", i, err)
+		}
+	}
+
+	// A refused request releases its slot, or never takes one.
+	if got, want := len(client.requestSem), 2*common.MaxConcurrentRequests; got != want {
+		t.Errorf("requests in progress = %d, want %d", got, want)
+	}
+}
+
 func TestSetupMessageHandlers(t *testing.T) {
 	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

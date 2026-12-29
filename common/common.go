@@ -32,9 +32,10 @@ const (
 	PingPeriod               = (PongWait * 9) / 10
 	WriteWait                = 10 * time.Second
 
-	// HTTP requests one tunnel carries at once, enforced by both sides. A
-	// request holds its slot until its response body has been sent, so each
-	// open Server-Sent Events connection takes one.
+	// HTTP requests one tunnel carries at once, enforced by the server; the
+	// client only has a looser cap of its own. A request holds its slot until
+	// its response body has been sent, so each open Server-Sent Events
+	// connection takes one.
 	MaxConcurrentRequests = 64
 )
 
