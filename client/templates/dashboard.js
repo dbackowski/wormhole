@@ -468,7 +468,8 @@ function curlCommand(req) {
     if (req.Method === 'HEAD') method = ' -I'; // -X HEAD waits for a body that never comes
     else if (req.Method === 'GET' && !req.RequestBody) method = '';
 
-    const parts = ['curl' + method + ' ' + shellQuote(localURL.replace(/\/$/, '') + req.URL)];
+    // -g: curl would otherwise expand [] and {} in the URL, as in ?filter[name]=x.
+    const parts = ['curl -g' + method + ' ' + shellQuote(localURL.replace(/\/$/, '') + req.URL)];
     let compressed = false;
     for (const [name, values] of Object.entries(req.RequestHeaders || {})) {
         if (CURL_SKIPPED_HEADERS.includes(name.toLowerCase())) {
