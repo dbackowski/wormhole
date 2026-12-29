@@ -1,10 +1,13 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -722,5 +725,80 @@ func TestRequestLogging_LeavesOutSecrets(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("log missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// An error must reach the visitor even when the request has outlived the write
+// deadline it started with, as it does after a long upload.
+func TestTunnelHTTP_LateErrorReachesVisitor(t *testing.T) {
+	const writeTimeout = 300 * time.Millisecond
+	const late = 2 * writeTimeout
+
+	const get = "GET / HTTP/1.1\r\nHost: foo.localhost\r\n\r\n"
+	tests := []struct {
+		name    string
+		request string
+		setup   func(s *Server)
+		act     func(tunnel *websocket.Conn, uuid string) // once the request is late
+		want    int
+	}{
+		{
+			name:    "upload stalls",
+			request: "POST / HTTP/1.1\r\nHost: foo.localhost\r\nContent-Length: 10\r\n\r\n",
+			setup:   func(s *Server) { s.bodyReadTimeout = late },
+			want:    http.StatusBadRequest,
+		},
+		{
+			name:    "app never answers",
+			request: get,
+			setup:   func(s *Server) { s.responseTimeout = late },
+			want:    http.StatusGatewayTimeout,
+		},
+		{
+			name:    "tunnel drops",
+			request: get,
+			act:     func(tunnel *websocket.Conn, _ string) { tunnel.Close() },
+			want:    http.StatusBadGateway,
+		},
+		{
+			name:    "invalid status",
+			request: get,
+			act: func(tunnel *websocket.Conn, uuid string) {
+				tunnel.WriteJSON(common.Message{Type: common.MessageTypeHTTPResponse, UUID: uuid}) //nolint:errcheck
+			},
+			want: http.StatusBadGateway,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, srv, tunnel := startTunnel(t)
+			s.writeTimeout = writeTimeout
+			if tt.setup != nil {
+				tt.setup(s)
+			}
+
+			conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				t.Fatalf("dial server: %v", err)
+			}
+			defer conn.Close()
+			fmt.Fprint(conn, tt.request)
+
+			req := readTunnel(t, tunnel)
+			if tt.act != nil {
+				time.Sleep(late)
+				tt.act(tunnel, req.UUID)
+			}
+
+			conn.SetReadDeadline(time.Now().Add(5 * time.Second)) //nolint:errcheck
+			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil {
+				t.Fatalf("no response: %v", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tt.want {
+				t.Errorf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+		})
 	}
 }

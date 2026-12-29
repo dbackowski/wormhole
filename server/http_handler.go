@@ -213,7 +213,7 @@ func (s *Server) logRequest(domain string, msg *common.Message) {
 func (s *Server) writeStreamedResponse(w http.ResponseWriter, rc *http.ResponseController, responseMsg *common.Message, body io.Reader) bool {
 	if responseMsg.Status < minValidHTTPStatus || responseMsg.Status > maxValidHTTPStatus {
 		s.Logger.Error("client returned invalid HTTP status", "status", responseMsg.Status)
-		http.Error(w, "upstream returned invalid status", http.StatusBadGateway)
+		s.writeError(w, "upstream returned invalid status", http.StatusBadGateway)
 		return false
 	}
 
@@ -243,14 +243,22 @@ func (s *Server) writeStreamedResponse(w http.ResponseWriter, rc *http.ResponseC
 	}
 }
 
+// writeError answers a request that may have been running for a while: the write
+// deadline set when it started can pass during a long upload, and the visitor
+// would then get a closed connection instead of the error.
+func (s *Server) writeError(w http.ResponseWriter, message string, status int) {
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.writeTimeout)) //nolint:errcheck
+	http.Error(w, message, status)
+}
+
 func (s *Server) writeTimeoutResponse(w http.ResponseWriter) {
 	s.tunnelErrors.Add(1)
-	http.Error(w, "Gateway timeout", http.StatusGatewayTimeout)
+	s.writeError(w, "Gateway timeout", http.StatusGatewayTimeout)
 }
 
 func (s *Server) writeDisconnectedResponse(w http.ResponseWriter) {
 	s.tunnelErrors.Add(1)
-	http.Error(w, "tunnel client disconnected", http.StatusBadGateway)
+	s.writeError(w, "tunnel client disconnected", http.StatusBadGateway)
 }
 
 // awaitResponse returns the client's response headers, or nil once it has
@@ -264,7 +272,7 @@ func (s *Server) awaitResponse(ctx context.Context, w http.ResponseWriter, conne
 		select {
 		case <-bodySent:
 			if uploadFailed() {
-				http.Error(w, "failed to read request body", http.StatusBadRequest)
+				s.writeError(w, "failed to read request body", http.StatusBadRequest)
 				return nil
 			}
 			bodySent = nil
@@ -295,7 +303,7 @@ func (s *Server) awaitResponse(ctx context.Context, w http.ResponseWriter, conne
 			if bodySent != nil {
 				<-bodySent
 				if uploadFailed() {
-					http.Error(w, "failed to read request body", http.StatusBadRequest)
+					s.writeError(w, "failed to read request body", http.StatusBadRequest)
 					return nil
 				}
 			}
