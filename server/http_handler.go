@@ -235,6 +235,9 @@ func (s *Server) writeStreamedResponse(w http.ResponseWriter, rc *http.ResponseC
 			rc.Flush() //nolint:errcheck
 		}
 		if err == io.EOF {
+			// The end of a chunked body is written once the handler returns; after a
+			// long silence it would miss the last write's deadline.
+			rc.SetWriteDeadline(time.Now().Add(s.writeTimeout)) //nolint:errcheck
 			return true
 		}
 		if err != nil {

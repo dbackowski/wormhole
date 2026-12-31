@@ -379,6 +379,32 @@ func TestWriteStreamedResponse_CutBodyAborts(t *testing.T) {
 	writeStreamed(s, w, &common.Message{Status: http.StatusOK}, body)
 }
 
+// The end of a chunked body is written after the handler returns, and must not
+// miss the deadline of a last write that was longer ago than writeTimeout.
+func TestWriteStreamedResponse_QuietEndIsComplete(t *testing.T) {
+	s := newTestServer(t)
+	s.writeTimeout = 200 * time.Millisecond
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, app := io.Pipe()
+		go func() {
+			io.WriteString(app, "data: hi\n\n") //nolint:errcheck
+			time.Sleep(3 * s.writeTimeout)
+			app.Close()
+		}()
+		s.writeStreamedResponse(w, http.NewResponseController(w), &common.Message{Status: http.StatusOK}, body)
+	}))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if got, err := io.ReadAll(resp.Body); err != nil || string(got) != "data: hi\n\n" {
+		t.Errorf("body = %q, %v, want it whole", got, err)
+	}
+}
+
 func never() bool { return false }
 
 func bodySentNow() <-chan struct{} {
