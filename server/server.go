@@ -223,6 +223,12 @@ func (s *Server) extractDomain(host string) (string, error) {
 func (s *Server) Start() error {
 	s.Logger.Info("Starting WebSocket server", "addr", s.httpServer.Addr, "host", s.host)
 
+	if s.auth != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go s.keepTokensLive(ctx, tokenTouchInterval)
+	}
+
 	if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return fmt.Errorf("server failed: %w", err)
 	}
@@ -230,18 +236,39 @@ func (s *Server) Start() error {
 	return nil
 }
 
+// Well under TokenMaxIdle, so that a crash costs a live tunnel's token little.
+const tokenTouchInterval = 24 * time.Hour
+
+// keepTokensLive records use of the live tunnels' tokens every interval until
+// ctx ends. Recording it only when a tunnel closes is too late for one open
+// past TokenMaxIdle: CreateToken may have deleted its token by then.
+func (s *Server) keepTokensLive(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.touchLiveTokens()
+		}
+	}
+}
+
+func (s *Server) touchLiveTokens() {
+	for _, token := range s.connManager.Tokens() {
+		if err := s.auth.store.TouchToken(token); err != nil {
+			s.Logger.Warn("Recording token use failed", "error", err)
+		}
+	}
+}
+
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.Logger.Info("Shutting down server gracefully")
 	if s.auth != nil {
 		// Here rather than on each disconnect, which may come after the store
-		// is closed: a deploy must not expire the token of a tunnel open past
-		// TokenMaxIdle.
-		// ponytail: a crash skips this; touch live tokens periodically if that bites.
-		for _, token := range s.connManager.Tokens() {
-			if err := s.auth.store.TouchToken(token); err != nil {
-				s.Logger.Warn("Recording token use failed", "error", err)
-			}
-		}
+		// is closed.
+		s.touchLiveTokens()
 		defer s.auth.store.Close()
 	}
 	s.connManager.CloseAll()

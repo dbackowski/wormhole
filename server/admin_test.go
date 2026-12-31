@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"net"
@@ -430,6 +431,38 @@ func TestTunnelClose_RecordsTokenUse(t *testing.T) {
 	}
 	if _, ok, _ := s.auth.store.TokenEmail("secret"); !ok {
 		t.Error("token expired although its tunnel was open until just now")
+	}
+}
+
+// Issuing any token deletes the expired ones, which must not include that of a
+// tunnel still open.
+func TestKeepTokensLive(t *testing.T) {
+	s := newTestServerWithAuth(t, "secret")
+	st := s.auth.store
+	connectTunnel(t, s)
+	ageToken(t, st, "secret")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		s.keepTokensLive(ctx, 10*time.Millisecond)
+	}()
+	live := func() bool {
+		_, ok, _ := st.TokenEmail("secret")
+		return ok
+	}
+	for deadline := time.Now().Add(2 * time.Second); !live() && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-stopped
+
+	if _, err := st.CreateToken("dev@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if !live() {
+		t.Error("token of an open tunnel was deleted as expired")
 	}
 }
 
