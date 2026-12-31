@@ -8,6 +8,7 @@ To run your own Wormhole server, you need:
    ```bash
    GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ./wormhole-server -port=8080 -host=yourdomain.com
    ```
+   The server listens on all interfaces, so close its port to the internet with a firewall. Otherwise anyone could reach it over plain HTTP, past the proxy
 
 For example with Caddy and Cloudflare DNS. The DNS challenge needs a Caddy built with its DNS module: `xcaddy build --with github.com/caddy-dns/cloudflare`.
 
