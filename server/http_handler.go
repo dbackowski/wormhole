@@ -92,10 +92,11 @@ func (s *Server) tunnelHTTP(w http.ResponseWriter, r *http.Request, connection *
 	rc.EnableFullDuplex() //nolint:errcheck // HTTP/2 is full duplex anyway
 
 	bodySent := make(chan struct{})
-	uploadFailed := false // set before bodySent closes
+	uploadFailed, uploadWhole := false, false // set before bodySent closes
 	go func() {
 		defer close(bodySent)
 		err := st.Send(idleReader{r.Body, rc, s.bodyReadTimeout})
+		uploadWhole = err == nil
 		// Not a stream error: the browser stalled or broke off the upload.
 		uploadFailed = err != nil && !errors.Is(err, common.ErrStreamClosed) && !errors.Is(err, common.ErrStreamReset)
 		// A read deadline left behind would cut off a long response: the
@@ -116,6 +117,11 @@ func (s *Server) tunnelHTTP(w http.ResponseWriter, r *http.Request, connection *
 		}
 		connection.bodies.Abort(id) // stops a Send waiting for credit
 		<-bodySent
+		if !uploadWhole {
+			// net/http now reads the rest of the upload, to reuse the connection.
+			// Without a deadline a stalled visitor would hold it open for good.
+			rc.SetReadDeadline(time.Now().Add(s.bodyReadTimeout)) //nolint:errcheck
+		}
 	}()
 
 	responseMsg := s.awaitResponse(r.Context(), w, connection, responseChan, bodySent, func() bool { return uploadFailed })

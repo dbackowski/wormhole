@@ -4,15 +4,20 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dbackowski/wormhole/common"
 )
 
 func newTestServer(t *testing.T) *Server {
@@ -286,6 +291,49 @@ func TestSetRequestDeadlines_UnsupportedResponseWriter(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+}
+
+// Once answered, a visitor that never finishes its upload must not keep the
+// connection open.
+func TestTunnelRequest_StalledUploadIsClosedAfterResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		appAnswers bool
+		want       int
+	}{
+		{"app answers early", true, http.StatusOK},
+		{"upload times out", false, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, srv, tunnel := startTunnel(t)
+			s.bodyReadTimeout = 200 * time.Millisecond
+
+			conn, err := net.DialTimeout("tcp", srv.Listener.Addr().String(), 2*time.Second)
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer conn.Close()
+			fmt.Fprint(conn, "POST / HTTP/1.1\r\nHost: foo.localhost\r\nContent-Length: 1024\r\n\r\nabc")
+
+			if req := readTunnel(t, tunnel); tc.appAnswers {
+				tunnel.WriteJSON(common.Message{Type: common.MessageTypeHTTPResponse, UUID: req.UUID, Status: http.StatusOK}) //nolint:errcheck
+				tunnel.WriteJSON(common.Message{Type: common.MessageTypeStreamClose, UUID: req.UUID})                         //nolint:errcheck
+			}
+
+			conn.SetReadDeadline(time.Now().Add(3 * time.Second)) //nolint:errcheck
+			br := bufio.NewReader(conn)
+			resp, err := http.ReadResponse(br, nil)
+			if err != nil {
+				t.Fatalf("read response: %v", err)
+			}
+			if _, err := io.Copy(io.Discard, resp.Body); err != nil || resp.StatusCode != tc.want {
+				t.Fatalf("status = %d, body error %v, want %d", resp.StatusCode, err, tc.want)
+			}
+			if _, err := br.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Errorf("connection after the response: %v, want it closed", err)
+			}
+		})
 	}
 }
 
