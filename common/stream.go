@@ -60,6 +60,13 @@ func (st *Stream) Done() <-chan struct{} {
 	return st.done
 }
 
+// Err returns why the stream was aborted, or nil if it was not.
+func (st *Stream) Err() error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.err
+}
+
 func (st *Stream) abort(err error) {
 	st.mu.Lock()
 	if st.err == nil {

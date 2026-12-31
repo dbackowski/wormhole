@@ -56,6 +56,14 @@ func (c *Client) handleHTTPRequest(msg *common.Message, st *common.Stream) {
 	reqBody := &bodyCapture{src: st}
 	resp, err := c.proxy.Forward(ctx, msg, reqBody)
 	if err != nil {
+		// An aborted stream cancelled the request: not the local app's failure.
+		switch st.Err() {
+		case nil:
+		case common.ErrStreamReset:
+			err = errBrowserLeft
+		default:
+			err = errNotSent
+		}
 		c.relayError(msg, reqBody, err, start)
 		return
 	}
@@ -82,15 +90,18 @@ func (c *Client) relayResponse(msg *common.Message, st *common.Stream, resp *htt
 
 	err := st.Send(io.TeeReader(resp.Body, respBody))
 	if errors.Is(err, common.ErrStreamReset) {
-		err = errors.New("browser closed the connection")
+		err = errBrowserLeft
 	} else if err != nil {
 		err = errors.New("response cut off: " + err.Error())
 	}
 	c.finishRecord(msg.UUID, reqBody, respBody, err, time.Since(start))
 }
 
-// errNotSent is recorded for a response the tunnel dropped before.
-var errNotSent = errors.New("connection to the server lost before the response was sent")
+var (
+	// errNotSent is recorded for a response the tunnel dropped before.
+	errNotSent     = errors.New("connection to the server lost before the response was sent")
+	errBrowserLeft = errors.New("browser closed the connection")
+)
 
 // relayError answers a request the local app could not take with 502.
 func (c *Client) relayError(msg *common.Message, reqBody *bodyCapture, err error, start time.Time) {

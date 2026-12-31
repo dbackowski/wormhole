@@ -765,3 +765,45 @@ func TestLostTunnelFinishesPendingRequest(t *testing.T) {
 		t.Errorf("entry = %+v, want it done, with an error", log)
 	}
 }
+
+// A request cancelled because its stream ended did not fail in the local app,
+// and must not be recorded as "context canceled".
+func TestCancelledRequestNamesTheCause(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(*Client)
+		want error
+	}{
+		{"browser left", func(c *Client) { c.bodies.Reset("u1") }, errBrowserLeft},
+		{"tunnel lost", func(c *Client) { c.bodies.AbortAll() }, errNotSent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reached := make(chan struct{})
+			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				close(reached)
+				<-r.Context().Done()
+			}))
+			defer app.Close()
+			client, _, wsServer, serverConn := newTestClient(t, app.URL)
+			defer wsServer.Close()
+			defer client.Conn.Close()
+			defer serverConn.Close()
+
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				runHTTPRequest(t, client, &common.Message{
+					UUID: "u1", Method: "GET", URL: "/slow",
+					Headers: map[string][]string{"Host": {"test.example.com"}},
+				})
+			}()
+			<-reached
+			tc.end(client)
+			<-finished
+
+			if log, _ := client.history.Get("u1"); !log.Done || log.Error != tc.want.Error() {
+				t.Errorf("done %v, error %q, want done with %q", log.Done, log.Error, tc.want)
+			}
+		})
+	}
+}
