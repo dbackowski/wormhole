@@ -20,7 +20,7 @@ Wormhole creates a tunnel between your local development server and the internet
 
 ## Quick Start
 
-This needs Go 1.26.12 or later, and runs a server on your own machine.
+This needs Go 1.21 or later, which downloads the newer version set in `go.mod` by itself, and runs a server on your own machine.
 
 ### 1. Start the server
 ```bash
@@ -258,7 +258,7 @@ See [docs/self-hosting.md](docs/self-hosting.md) for Caddy, nginx, Docker and Fl
 
 ## Requirements
 
-- Go 1.26.12 or later, to build from source or use `go run`; an older Go from 1.21 on downloads it by itself. The pre-built binaries need nothing else
+- Go 1.21 or later, to build from source or use `go run`. It downloads the newer version set in `go.mod` by itself, unless `GOTOOLCHAIN=local` is set. The pre-built binaries need nothing else
 - A client and server from the same release. Client and server check each other's protocol version when the client connects: since bodies are streamed, the server refuses clients up to `v1.0.9` with `426 Upgrade Required`, and a current client refuses a server up to `v1.0.9`. Upgrade both together
 - Available port for the server (default: 8080)
 - Local development server to tunnel
