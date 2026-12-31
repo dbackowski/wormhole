@@ -61,9 +61,11 @@ server {
 
 ```bash
 docker build -t wormhole .
-docker run -p 8080:8080 -v wormhole-data:/data -e WORMHOLE_HOST=yourdomain.com \
+docker run -p 127.0.0.1:8080:8080 -v wormhole-data:/data -e WORMHOLE_HOST=yourdomain.com \
   -e GOOGLE_CLIENT_ID=... -e GOOGLE_CLIENT_SECRET=... wormhole
 ```
+
+This publishes the port on `127.0.0.1` only, for a reverse proxy on the same machine. With `-p 8080:8080`, anyone could reach the server over plain HTTP, past the proxy. If the proxy runs elsewhere, publish the port on a private address it can reach.
 
 ## Fly.io
 
