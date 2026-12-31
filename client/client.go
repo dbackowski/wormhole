@@ -178,6 +178,9 @@ func dialAndRegister(wsURL string, headers http.Header) (*websocket.Conn, error)
 			reason, _ := io.ReadAll(resp.Body)
 			return nil, fmt.Errorf("server rejected %s: %s", wsURL, strings.TrimSpace(string(reason)))
 		}
+		if resp != nil {
+			return nil, fmt.Errorf("failed to connect to %s: %w (HTTP %d)", wsURL, err, resp.StatusCode)
+		}
 		return nil, fmt.Errorf("failed to connect to %s: %w", wsURL, err)
 	}
 

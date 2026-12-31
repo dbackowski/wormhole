@@ -657,6 +657,19 @@ func TestDialAndRegister_ReportsBadRequestReason(t *testing.T) {
 	}
 }
 
+// Say a proxy whose server is down: "bad handshake" alone explains nothing.
+func TestDialAndRegister_ReportsStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := dialAndRegister("ws"+server.URL[len("http"):], http.Header{})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
+		t.Fatalf("dialAndRegister() error = %v, want the status", err)
+	}
+}
+
 // Quitting while a reconnect is completing must not race on Conn: Reconnect
 // swaps it from the reconnect goroutine while Shutdown runs on main.
 func TestShutdown_ConcurrentWithReconnect(t *testing.T) {
